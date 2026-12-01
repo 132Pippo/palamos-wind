@@ -17,6 +17,9 @@
   #wind td { padding: 2px 4px 2px 0; border-top: 1px solid #0001; white-space: nowrap; }
   #wind tr[data-m] { cursor: pointer; }
   #wind tr.on { background: #16232e12; }
+  .why { margin: 5px 0; padding: 5px 7px; background: #16232e0f; border-radius: 6px; }
+  #wHelp summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
+  #wHelp p { margin: 5px 0; }
   .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
   #wChart { width: 100%; display: block; cursor: crosshair; }
   #wChart text { font-size: 9px; fill: #52514e; }
@@ -76,6 +79,16 @@
   <label hidden>Ansicht: <select id="wMode"><option value="raw">reine Vorhersage</option><option value="terrain">Vorhersage + Gelände</option></select></label>
   <label hidden>Farbkarte: <select id="wMap"><option value="">keine</option><option value="turn">Dreher</option><option value="factor">Windstärke</option></select></label>
   <div id="wMapLegend"></div>
+  <details id="wHelp"><summary>Was sehe ich hier?</summary>
+    <p><b>Stromlinien:</b> zeigen, wohin der Wind weht. Die hellen Abschnitte laufen mit dem Wind. Die Linienfarbe zeigt die Stärke oder, wenn gewählt, den Dreher.</p>
+    <p><b>Farbkarte Windstärke:</b> Rot = mehr, Blau = weniger Wind <i>als der Vergleichswert</i>, je dunkler desto größer der Unterschied. Grau = fast gleich. Rot heißt also nicht „viel Wind“.</p>
+    <p><b>Farbkarte Dreher:</b> Rot dreht nach links, Grün nach rechts.</p>
+    <p><b>Vergleichswert:</b> im Testfall freies Wasser weit draußen. In „Vorhersage + Gelände“ wird nur gezeigt, was <i>sowohl</i> von der näheren Umgebung <i>als auch</i> von freiem Wasser abweicht.</p>
+    <p><b>Lange Streifen:</b> entstehen windabwärts von Hügeln (weniger Wind) und von Senken dazwischen (mehr Wind). Ihre genaue Lage und Länge sind unsicher.</p>
+    <p><b>Roter Ring:</b> nächster Abfragepunkt des Wettermodells, zu ihm gehört die Tabelle. <b>Roter Punkt:</b> dein Klickort.</p>
+    <p><b>Begründung zum Ort:</b> in „+ Gelände“ oder im Testfall ins Modell klicken.</p>
+    <p>Alle Geländewirkungen sind eine ungeprüfte Modellrechnung.</p>
+  </details>
   <div><small id="wNote"></small></div>
   <div id="wLocal"></div>
   <label hidden>Linienfarbe: <select id="wLineColor"><option value="speed">Windstärke</option><option value="turn">Dreher</option></select></label>

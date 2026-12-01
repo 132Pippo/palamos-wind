@@ -285,15 +285,43 @@ function sampler(c, meta, isWater = null) {
   };
 }
 
+// Wasser/Land je Zelle des Rechenrasters
+function waterCells(c, ctx) {
+  const { meta } = ctx, isWater = waterTest(ctx);
+  const halfX = meta.width * meta.res / 2, halfY = meta.height * meta.res / 2;
+  return Array.from({ length: c.cols * c.rows }, (_, k) =>
+    isWater(-halfX + (k % c.cols + 0.5) * c.res, halfY - (Math.floor(k / c.cols) + 0.5) * c.res));
+}
+
+// "Freies Wasser": Median von Faktor und Dreher auf Wasserzellen mit grossem Abstand zum Land
+function freeWater(c, water) {
+  const dist = Float32Array.from(water, (w) => (w ? 1e9 : 0));
+  const relax = (k, j, i, cost) => {
+    if (j >= 0 && j < c.rows && i >= 0 && i < c.cols) dist[k] = Math.min(dist[k], dist[j * c.cols + i] + cost);
+  };
+  for (const dir of [1, -1]) { // zwei Durchlaeufe genuegen fuer den ungefaehren Abstand
+    for (let n = 0; n < dist.length; n++) {
+      const k = dir > 0 ? n : dist.length - 1 - n, j = Math.floor(k / c.cols), i = k % c.cols;
+      relax(k, j - dir, i, 1); relax(k, j, i - dir, 1); relax(k, j - dir, i - dir, 1.4); relax(k, j - dir, i + dir, 1.4);
+    }
+  }
+  const median = (values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  for (const metres of [2000, 1000, 0]) {
+    const cells = [...water.keys()].filter((k) => water[k] && dist[k] * c.res > metres);
+    if (cells.length > 50) return { factor: median(cells.map((k) => c.factor[k])), turn: median(cells.map((k) => c.turn[k])) };
+  }
+  return { factor: 1, turn: 0 };
+}
+
+// Nur zaehlen, was in beiden Vergleichen in dieselbe Richtung abweicht, und davon das Kleinere
+const bothWays = (a, b) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
+
 // Nur den Anteil der Gelaenderechnung behalten, der kleiner ist als das Modellraster: alles
 // Groessere kennt das Wettermodell schon. Dazu wird ein gleitendes (Gauss-)Mittel abgezogen,
 // getrennt fuer Wasser und Land.
 function smallScale(c, ctx, sigma) {
-  const { meta } = ctx, isWater = waterTest(ctx);
-  const halfX = meta.width * meta.res / 2, halfY = meta.height * meta.res / 2;
   const n = c.cols * c.rows;
-  const water = Array.from({ length: n }, (_, k) =>
-    isWater(-halfX + (k % c.cols + 0.5) * c.res, halfY - (Math.floor(k / c.cols) + 0.5) * c.res));
+  const water = waterCells(c, ctx), free = freeWater(c, water);
   const radius = Math.min(Math.ceil(2.5 * sigma / c.res), Math.max(c.cols, c.rows));
   const kernel = Float64Array.from({ length: radius + 1 }, (_, i) => Math.exp(-((i * c.res) ** 2) / (2 * sigma ** 2)));
   const pass = (src, along, across, step, lane) => {
@@ -319,9 +347,49 @@ function smallScale(c, ctx, sigma) {
       if (!mask[k]) continue;
       factor[k] = c.factor[k] / Math.max(0.05, meanFactor[k] / weight[k]);
       turn[k] = c.turn[k] - meanTurn[k] / weight[k];
+      if (!kind) continue;
+      // Auf dem Wasser zusaetzlich gegen freies Wasser pruefen: sonst entstuende neben jedem
+      // Windschatten ein scheinbarer Zugewinn, nur weil der Schatten das Mittel senkt.
+      factor[k] = 1 + bothWays(factor[k] - 1, c.factor[k] / free.factor - 1);
+      turn[k] = bothWays(turn[k], c.turn[k] - free.turn);
     }
   }
   return { ...c, factor, turn, water };
+}
+
+// Einfache Faustregel: Was liegt windaufwaerts vom Klickpunkt, verglichen mit den Spuren daneben?
+function explain({ meta, z, canopy }, point, fromDir, factor) {
+  const { width: W, height: H, res } = meta;
+  const rad = fromDir * Math.PI / 180, up = [Math.sin(rad), Math.cos(rad)], side = [up[1], -up[0]];
+  function track(offset) {
+    let max = 0, maxAt = 0, sum = 0, land = 0, n = 0;
+    for (let d = 100; d <= 5000; d += 50) {
+      const x = point.x + up[0] * d + side[0] * offset, y = point.y + up[1] * d + side[1] * offset;
+      const col = Math.round(x / res + (W - 1) / 2), row = Math.round((H - 1) / 2 - y / res);
+      if (col < 0 || row < 0 || col >= W || row >= H) break;
+      const i = row * W + col, h = z[i] > -0.5 ? Math.max(0, z[i]) + canopy[i] : 0;
+      if (z[i] > -0.5) land++;
+      if (h > max) { max = h; maxAt = d; }
+      sum += h; n++;
+    }
+    return { max, maxAt, mean: n ? sum / n : 0, land: n ? land / n : 0, length: n * 50 };
+  }
+  const here = track(0), beside = (track(-700).mean + track(700).mean) / 2;
+  const km = (m) => (m / 1000).toFixed(1).replace('.', ',');
+  const hill = `bis ${Math.round(here.max)} m hoch in ${km(here.maxAt)} km`;
+  let text;
+  if (Math.abs(factor - 1) < 0.03) text = 'Hier ändert das Gelände den Wind kaum.';
+  else if (factor < 1) {
+    if (here.max > 60 && here.mean > beside * 1.15) text = `Windaufwärts liegt höheres Gelände als daneben (${hill}): vermutlich Windschatten.`;
+    else if (here.land > 0.15) text = `Windaufwärts liegt Land (${Math.round(here.land * 100)} % der Strecke, ${hill}): Gelände, Bebauung und Bewuchs bremsen vermutlich.`;
+    else text = 'Weniger Wind, ohne klare Ursache direkt windaufwärts.';
+  } else if (here.mean < beside * 0.85 && beside > 10) {
+    text = 'Windaufwärts ist das Gelände niedriger als links und rechts daneben (Senke oder Lücke): Der Wind kommt hier vermutlich leichter durch.';
+  } else {
+    text = 'Die Rechnung zeigt hier mehr Wind als auf freiem Wasser, ohne klare Lücke im Gelände direkt windaufwärts, etwa durch Umströmen von Hügeln oder Kaps.';
+  }
+  if (here.length < 2000) text += ' Weiter windaufwärts endet der Ausschnitt, das Gelände dort ist nicht berücksichtigt.';
+  return text;
 }
 
 // Farbkarte auf dem Wasser, in Stufen, damit auch kleine Werte auffallen.
@@ -431,17 +499,15 @@ export async function initWind(ctx) {
       const km = MODELS[model].km, key = `${best.dir}/${km}`;
       if (!cache.has(key)) cache.set(key, sampler(smallScale(best, ctx, km * 1000), ctx.meta, isWater));
       return {
-        effect: { uniform: null, at: cache.get(key), reference: `ggü. der Umgebung (ca. ${String(km).replace('.', ',')} km)` },
+        effect: { uniform: null, at: cache.get(key), reference: `nur Abweichungen von der Umgebung (ca. ${String(km).replace('.', ',')} km) und von freiem Wasser` },
         note: `Räumlicher Modellwind plus Gelände-Feinheiten unter ca. ${String(km).replace('.', ',')} km. Gerechneter Fall ${dirText(best.dir)} (draußen ${dirText(wind.dir)}, Netz ${best.raster} m).${unrest}`,
       };
     }
     const sample = sampler(best, ctx.meta);
-    const ref = offshore.map((i) => sample(points[i].x, points[i].y));
-    const refFactor = ref.reduce((sum, r) => sum + r.factor, 0) / ref.length;
-    const refTurn = ref.reduce((sum, r) => sum + r.turn, 0) / ref.length;
-    const at = (x, y) => { const e = sample(x, y); return { factor: e.factor / refFactor, turn: e.turn - refTurn }; };
+    const free = freeWater(best, waterCells(best, ctx));
+    const at = (x, y) => { const e = sample(x, y); return { factor: e.factor / free.factor, turn: e.turn - free.turn }; };
     return {
-      effect: { uniform: wind, at, reference: 'ggü. dem Wind draußen' },
+      effect: { uniform: wind, at, reference: 'ggü. freiem Wasser draußen' },
       note: `Test: draußen ${wind.speed.toFixed(0)} kn aus ${dirText(wind.dir)}, volle Geländewirkung (Netz ${best.raster} m).${unrest}`,
     };
   }
@@ -454,7 +520,8 @@ export async function initWind(ctx) {
     const side = Math.abs(e.turn) < 0.5 ? '' : e.turn > 0 ? ' nach rechts' : ' nach links';
     const percent = Math.round((e.factor - 1) * 100);
     $('wLocal').innerHTML = `Am Klickpunkt: <b>${(wind.speed * e.factor).toFixed(1)} kn aus ${dirText((wind.dir + e.turn + 360) % 360)}</b>`
-      + `<br><small>${effect.uniform ? 'Anströmung' : 'Modell hier'} ${wind.speed.toFixed(1)} kn aus ${dirText(wind.dir)} · Gelände ${percent > 0 ? '+' : ''}${percent} %, Dreher ${Math.abs(e.turn).toFixed(0)}°${side}</small>`;
+      + `<br><small>${effect.uniform ? 'Anströmung' : 'Modell hier'} ${wind.speed.toFixed(1)} kn aus ${dirText(wind.dir)} · Gelände ${percent > 0 ? '+' : ''}${percent} %, Dreher ${Math.abs(e.turn).toFixed(0)}°${side}</small>`
+      + `<div class="why"><b>Warum?</b> ${explain(ctx, clicked, wind.dir, e.factor)}</div>`;
   }
   const valueAt = (m, hour) => selected == null ? average(data[m].filter((_, i) => points[i].sea).map((p) => p[hour])) : data[m][selected][hour];
   const lastHour = (m) => data[m][0].reduce((last, v, i) => (v ? i : last), -1);
