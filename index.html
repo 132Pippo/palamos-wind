@@ -38,7 +38,9 @@
   .fold.closed h1::after { content: ' ▾'; }
   .fold.closed > :not(h1) { display: none !important; }
   .fold.closed > .keep { display: block !important; margin-top: 6px; }
-  #siteSelect { width: 100%; box-sizing: border-box; font: inherit; }
+  #siteButtons { display: flex; flex-wrap: wrap; gap: 6px; }
+  #siteButtons button { flex: 1 1 auto; margin: 0; padding: 9px 10px; min-height: 40px; border: 1px solid #16232e33; border-radius: 8px; background: #fff; color: inherit; font: inherit; touch-action: manipulation; }
+  #siteButtons button[aria-pressed=true] { background: #16232e; color: #fff; border-color: #16232e; font-weight: 600; }
   label { display: block; margin: 4px 0; }
   input[type=range] { width: 100%; }
   button { font: inherit; padding: 3px 8px; margin: 6px 4px 0 0; cursor: pointer; }
@@ -55,7 +57,7 @@
 <body>
 <div class="panel fold" id="controls">
   <h1 id="title">Lade …</h1>
-  <label class="keep">Revier: <select id="siteSelect"></select></label>
+  <div class="keep" id="siteButtons" role="group" aria-label="Revier wählen"></div>
   <label>Überhöhung: <b id="exVal"></b><input type="range" id="exag" min="1" max="10" step="0.5" value="4"></label>
   <label><input type="checkbox" id="contours" checked> Tiefenlinien (5 m)</label>
   <label><input type="checkbox" id="water"> Wasseroberfläche</label>

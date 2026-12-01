@@ -43,12 +43,20 @@ async function main() {
   const { sites } = await (await fetch('data/sites.json')).json();
   const site = chooseSite(sites);
   base = `data/${site.id}/`;
-  $('siteSelect').innerHTML = sites.map((s) => `<option value="${s.id}">${s.label}</option>`).join('');
-  $('siteSelect').value = site.id;
-  $('siteSelect').onchange = (e) => {
-    try { localStorage.setItem('revier', e.target.value); } catch { /* egal */ }
-    location.search = `?site=${e.target.value}`;
-  };
+  // Tasten statt Auswahlliste: funktionieren auf jedem Handy gleich
+  for (const s of sites) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = s.name;
+    button.title = s.label;
+    button.setAttribute('aria-pressed', String(s.id === site.id));
+    button.onclick = () => {
+      if (s.id === site.id) return;
+      try { localStorage.setItem('revier', s.id); } catch { /* egal */ }
+      location.search = `?site=${s.id}`;
+    };
+    $('siteButtons').appendChild(button);
+  }
   $('sources').innerHTML = [...site.attribution,
     'Gebäude: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL).',
     'Wetter: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0).',
