@@ -37,6 +37,8 @@
   .fold.closed h1 { margin: 0; }
   .fold.closed h1::after { content: ' ▾'; }
   .fold.closed > :not(h1) { display: none !important; }
+  .fold.closed > .keep { display: block !important; margin-top: 6px; }
+  #siteSelect { width: 100%; box-sizing: border-box; font: inherit; }
   label { display: block; margin: 4px 0; }
   input[type=range] { width: 100%; }
   button { font: inherit; padding: 3px 8px; margin: 6px 4px 0 0; cursor: pointer; }
@@ -44,7 +46,7 @@
   .sw { display: inline-block; width: 14px; height: 10px; margin-right: 3px; border-radius: 2px; border: 1px solid #0003; }
   small { color: #5a6a78; }
   @media (max-width: 1000px) { #legend { display: none; } #wind { width: 250px; } }
-  @media (max-width: 600px) { #controls { width: 150px; } #compass { display: none; } #info { display: none; } #info.filled { display: block; left: auto; right: 8px; bottom: auto; top: 12px; min-width: 0; max-width: 170px; font-size: 12px; } #wind { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 60%; } #controls { max-height: calc(100% - 90px); overflow-y: auto; } }
+  @media (max-width: 600px) { #controls { width: 200px; } #compass { display: none; } #info { display: none; } #info.filled { display: block; left: auto; right: 8px; bottom: auto; top: 12px; min-width: 0; max-width: 170px; font-size: 12px; } #wind { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 60%; } #controls { max-height: calc(100% - 90px); overflow-y: auto; } }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js" } }
@@ -53,7 +55,7 @@
 <body>
 <div class="panel fold" id="controls">
   <h1 id="title">Lade …</h1>
-  <label>Revier: <select id="siteSelect"></select></label>
+  <label class="keep">Revier: <select id="siteSelect"></select></label>
   <label>Überhöhung: <b id="exVal"></b><input type="range" id="exag" min="1" max="10" step="0.5" value="4"></label>
   <label><input type="checkbox" id="contours" checked> Tiefenlinien (5 m)</label>
   <label><input type="checkbox" id="water"> Wasseroberfläche</label>
