@@ -1,0 +1,214 @@
+import * as THREE from 'three';
+import { OrbitControls } from './vendor/OrbitControls.js';
+import { initWind } from './wind.js';
+
+const $ = (id) => document.getElementById(id);
+const bin = async (file, Type) => {
+  const r = await fetch(`data/${file}`);
+  if (!r.ok) throw new Error(`${file}: ${r.status}`);
+  return new Type(await r.arrayBuffer());
+};
+
+// Tiefenfarben: flach = hell, tief = dunkel
+const DEPTH = [[0, '#d9f6ee'], [2, '#a8e6df'], [5, '#74cfd8'], [10, '#49acd0'], [20, '#2c82bd'], [30, '#1f609f'], [50, '#17407a'], [80, '#0e2654']];
+const LAND = [[0, '#e8dcb5'], [3, '#d6cf9f'], [40, '#bdbb85'], [120, '#a99e72'], [300, '#8f7f62']];
+
+function ramp(stops, v) {
+  if (v <= stops[0][0]) return new THREE.Color(stops[0][1]);
+  for (let i = 1; i < stops.length; i++) {
+    const [b, cb] = stops[i], [a, ca] = stops[i - 1];
+    if (v <= b) return new THREE.Color(ca).lerp(new THREE.Color(cb), (v - a) / (b - a));
+  }
+  return new THREE.Color(stops.at(-1)[1]);
+}
+
+// Bedienfelder lassen sich ueber die Ueberschrift einklappen; in schmalen Fenstern zu Beginn zu
+for (const panel of document.querySelectorAll('.fold')) {
+  panel.querySelector('h1').onclick = () => panel.classList.toggle('closed');
+  panel.classList.toggle('closed', innerWidth < 600);
+}
+
+async function main() {
+  const meta = await (await fetch('data/meta.json')).json();
+  const [z, canopy, source, buildings] = await Promise.all([
+    bin('terrain.bin', Float32Array), bin('canopy.bin', Float32Array), bin('source.bin', Uint8Array),
+    (await fetch('data/buildings.json')).json(),
+  ]);
+  const { width: W, height: H, res } = meta;
+  const sizeX = (W - 1) * res, sizeY = (H - 1) * res;
+  $('title').textContent = `Revier ${meta.name}`;
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  document.body.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#cfe0ee');
+  const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 5, 100000);
+  camera.up.set(0, 0, 1);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.maxPolarAngle = Math.PI * 0.49;
+  // Verschieben auch ohne rechte Taste (Browser-Mausgesten): Mausrad druecken, Umschalt+Ziehen, Pfeiltasten
+  controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+  controls.keyPanSpeed = 40;
+  controls.listenToKeyEvents(window);
+  // Pfeiltasten in Reglern und Auswahllisten sollen nicht zusaetzlich die Karte verschieben
+  document.querySelectorAll('.panel').forEach((el) => el.addEventListener('keydown', (e) => e.stopPropagation()));
+  addEventListener('contextmenu', (e) => e.preventDefault());
+  scene.add(new THREE.HemisphereLight('#ffffff', '#6b6455', 1.6));
+  const sun = new THREE.DirectionalLight('#ffffff', 1.8);
+  sun.position.set(-1, 1, 1.2); // Licht aus Nordwest, wie bei Karten ueblich
+  scene.add(sun);
+
+  // Alles, was ueberhoeht wird, haengt an dieser Gruppe
+  const world = new THREE.Group();
+  scene.add(world);
+
+  // Gelaendenetz; Zeile 0 der Daten ist der Norden
+  const geo = new THREE.PlaneGeometry(sizeX, sizeY, W - 1, H - 1);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(W * H * 3);
+  const elev = new Float32Array(W * H);
+  const coarse = new Float32Array(W * H);
+  const green = new THREE.Color('#4f7d45');
+  for (let i = 0; i < W * H; i++) {
+    elev[i] = z[i];
+    coarse[i] = source[i] === 2 ? 1 : 0;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('elev', new THREE.BufferAttribute(elev, 1));
+  geo.setAttribute('coarse', new THREE.BufferAttribute(coarse, 1));
+
+  const uniforms = { uContours: { value: 1 }, uQuality: { value: 0 } };
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = 'attribute float elev; attribute float coarse; varying float vElev; varying float vCoarse;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vElev = elev; vCoarse = coarse;');
+    shader.fragmentShader = 'uniform float uContours; uniform float uQuality; varying float vElev; varying float vCoarse;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        if (vElev < -0.5 && uContours > 0.5) {
+          float f = vElev / 5.0;
+          float line = 1.0 - smoothstep(0.0, 1.2, abs(fract(f - 0.5) - 0.5) / max(fwidth(f), 1e-5));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.04, 0.10), line * 0.55);
+        }
+        if (uQuality > 0.5 && vCoarse > 0.5) {
+          float stripe = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 10.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.35, 0.05), 0.25 + 0.35 * stripe);
+        }`);
+  };
+  world.add(new THREE.Mesh(geo, material));
+  const terrain = world.children[0];
+
+  function applySurface(withCanopy) {
+    for (let i = 0; i < W * H; i++) {
+      const h = z[i], veg = withCanopy ? canopy[i] : 0;
+      pos.setZ(i, h + veg);
+      const c = h < 0 ? ramp(DEPTH, -h) : ramp(LAND, h);
+      if (veg > 1.5) c.lerp(green, Math.min(0.9, 0.45 + veg / 25));
+      c.toArray(colors, i * 3);
+    }
+    pos.needsUpdate = true;
+    geo.attributes.color.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+  }
+  applySurface(true);
+
+  // Gebaeude als Prismen in einem gemeinsamen Netz
+  const verts = [];
+  for (const { p, base, h } of buildings) {
+    const ring = p.map(([x, y]) => new THREE.Vector2(x, y));
+    if (THREE.ShapeUtils.isClockWise(ring)) ring.reverse();
+    const top = base + h;
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(ring, [])) {
+      for (const k of [a, b, c]) verts.push(ring[k].x, ring[k].y, top);
+    }
+    ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length];
+      verts.push(a.x, a.y, base, b.x, b.y, base, b.x, b.y, top, a.x, a.y, base, b.x, b.y, top, a.x, a.y, top);
+    });
+  }
+  const bGeo = new THREE.BufferGeometry();
+  bGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  bGeo.computeVertexNormals();
+  const houses = new THREE.Mesh(bGeo, new THREE.MeshLambertMaterial({ color: '#d9d2cc', side: THREE.DoubleSide, flatShading: true }));
+  world.add(houses);
+
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(sizeX, sizeY),
+    new THREE.MeshBasicMaterial({ color: '#4aa3d8', transparent: true, opacity: 0.28, depthWrite: false }));
+  water.visible = false;
+  world.add(water);
+
+  const setExag = (v) => { world.scale.z = v; $('exVal').textContent = `${v}×`; };
+  $('exag').oninput = (e) => setExag(+e.target.value);
+  setExag(+$('exag').value);
+  $('contours').onchange = (e) => { uniforms.uContours.value = +e.target.checked; };
+  $('quality').onchange = (e) => { uniforms.uQuality.value = +e.target.checked; };
+  $('water').onchange = (e) => { water.visible = e.target.checked; };
+  $('buildings').onchange = (e) => { houses.visible = e.target.checked; };
+  $('canopy').onchange = (e) => applySurface(e.target.checked);
+
+  const view = (top) => {
+    controls.target.set(0, 0, 0);
+    const d = Math.max(sizeX / Math.max(camera.aspect, 0.95), sizeY) * 1.45; // im Hochformat Raender anschneiden
+    if (top) camera.position.set(0, -1, d);
+    else camera.position.set(0, -d * 0.8, d * 0.6);
+    controls.update();
+  };
+  $('top').onclick = () => view(true);
+  $('persp').onclick = () => view(false);
+  view(false);
+
+  $('legend').innerHTML = '<b>Tiefe (m)</b>' + DEPTH.filter(([d]) => d <= Math.max(5, -meta.zmin) * 1.4)
+    .map(([d, c]) => `<span><span class="sw" style="background:${c}"></span>${d}</span>`).join('');
+
+  let wind = null;
+  initWind({ world, meta, z, canopy }).then((w) => { wind = w; }).catch((e) => console.error(e));
+
+  // Klick (ohne Ziehen) liest Tiefe bzw. Hoehe ab
+  const ray = new THREE.Raycaster();
+  const marker = new THREE.Mesh(new THREE.SphereGeometry(35), new THREE.MeshBasicMaterial({ color: '#e74c3c' }));
+  marker.visible = false;
+  scene.add(marker);
+  let down = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!down || e.button !== 0 || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
+    scene.updateMatrixWorld();
+    const hit = ray.intersectObject(terrain)[0];
+    if (!hit) return;
+    marker.position.copy(hit.point);
+    marker.visible = true;
+    wind?.pick(hit.point);
+    const col = Math.round((hit.point.x + sizeX / 2) / res), row = Math.round((sizeY / 2 - hit.point.y) / res);
+    const i = row * W + col, u = col / (W - 1), v = row / (H - 1);
+    const mix = (k) => {
+      const { nw, ne, sw, se } = meta.corners;
+      return (nw[k] * (1 - u) + ne[k] * u) * (1 - v) + (sw[k] * (1 - u) + se[k] * u) * v;
+    };
+    const what = z[i] < 0 ? `Wassertiefe <b>${(-z[i]).toFixed(1)} m</b>` : `Geländehöhe <b>${z[i].toFixed(1)} m</b>`;
+    const veg = canopy[i] > 1.5 ? `<br>Bewuchs ca. ${canopy[i].toFixed(0)} m hoch` : '';
+    $('info').classList.add('filled');
+    $('info').innerHTML = `${what}${veg}<br>${mix(1).toFixed(5)}° N, ${mix(0).toFixed(5)}° O<br><small>Quelle: ${meta.sources[source[i]]}</small>`;
+  });
+
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+  renderer.setAnimationLoop(() => {
+    controls.update();
+    $('needle').setAttribute('transform', `rotate(${controls.getAzimuthalAngle() * 180 / Math.PI})`);
+    renderer.render(scene, camera);
+  });
+  window.revier = { meta, camera, controls }; // zum Pruefen in der Konsole
+}
+
+main().catch((err) => {
+  $('title').textContent = 'Fehler beim Laden';
+  $('info').textContent = err.message;
+  console.error(err);
+});

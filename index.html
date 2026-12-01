@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revieranalyse 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe0ee; font: 13px/1.4 system-ui, sans-serif; color: #16232e; }
+  canvas { display: block; }
+  .panel { position: fixed; background: rgba(255,255,255,.93); border-radius: 8px; padding: 10px 12px; box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+  #controls { top: 12px; left: 12px; width: 220px; }
+  #legend { left: 50%; transform: translateX(-50%); bottom: 12px; display: flex; gap: 8px; align-items: center; white-space: nowrap; padding: 6px 10px; }
+  #wind { right: 12px; top: 12px; width: 300px; max-height: calc(100% - 44px); overflow-y: auto; }
+  #wind select { font: inherit; }
+  #wind table { width: 100%; border-collapse: collapse; margin: 6px 0; font-variant-numeric: tabular-nums; }
+  #wind th { text-align: left; font-weight: 500; color: #5a6a78; }
+  #wind td { padding: 2px 4px 2px 0; border-top: 1px solid #0001; white-space: nowrap; }
+  #wind tr[data-m] { cursor: pointer; }
+  #wind tr.on { background: #16232e12; }
+  .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+  #wChart { width: 100%; display: block; cursor: crosshair; }
+  #wChart text { font-size: 9px; fill: #52514e; }
+  #wChart .grid { stroke: #0000001a; }
+  #wChart .day { stroke: #00000026; stroke-dasharray: 2 3; }
+  #wChart .now { stroke: #c0392b; stroke-width: 1.2; }
+  #wChart .hover { stroke: #16232e80; }
+  #wTip { position: fixed; pointer-events: none; background: #fff; border-radius: 6px; padding: 6px 8px; box-shadow: 0 2px 10px #0004; font-size: 12px; z-index: 5; white-space: nowrap; }
+  #info { left: 12px; bottom: 12px; min-width: 220px; }
+  #compass { position: fixed; top: 12px; left: 258px; width: 56px; height: 56px; }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  .fold h1 { cursor: pointer; user-select: none; }
+  .fold h1::after { content: ' ▴'; color: #5a6a78; }
+  .fold.closed h1 { margin: 0; }
+  .fold.closed h1::after { content: ' ▾'; }
+  .fold.closed > :not(h1) { display: none !important; }
+  label { display: block; margin: 4px 0; }
+  input[type=range] { width: 100%; }
+  button { font: inherit; padding: 3px 8px; margin: 6px 4px 0 0; cursor: pointer; }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .sw { display: inline-block; width: 14px; height: 10px; margin-right: 3px; border-radius: 2px; border: 1px solid #0003; }
+  small { color: #5a6a78; }
+  @media (max-width: 1000px) { #legend { display: none; } #wind { width: 250px; } }
+  @media (max-width: 600px) { #controls { width: 150px; } #compass { display: none; } #info { display: none; } #info.filled { display: block; left: auto; right: 8px; bottom: auto; top: 12px; min-width: 0; max-width: 170px; font-size: 12px; } #wind { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 60%; } #controls { max-height: calc(100% - 90px); overflow-y: auto; } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div class="panel fold" id="controls">
+  <h1 id="title">Lade …</h1>
+  <label>Überhöhung: <b id="exVal"></b><input type="range" id="exag" min="1" max="10" step="0.5" value="4"></label>
+  <label><input type="checkbox" id="contours" checked> Tiefenlinien (5 m)</label>
+  <label><input type="checkbox" id="water"> Wasseroberfläche</label>
+  <label><input type="checkbox" id="buildings" checked> Gebäude</label>
+  <label><input type="checkbox" id="canopy" checked> Bäume / Bewuchs</label>
+  <label><input type="checkbox" id="quality"> Grobe Tiefendaten markieren</label>
+  <label><input type="checkbox" id="wLines" checked> Wind-Stromlinien</label>
+  <button id="top">Draufsicht</button><button id="persp">Schrägansicht</button>
+  <p><small>Links ziehen: drehen · verschieben: Umschalt + links ziehen, Mausrad gedrückt ziehen, Pfeiltasten oder rechts ziehen · Rad drehen: zoomen · Klick: Tiefe/Höhe.<br>Am Handy: ein Finger dreht, zwei Finger verschieben und zoomen, antippen liest ab.<br><b>Nicht zur Navigation verwenden.</b> Private, ungeprüfte Modellrechnung ohne Gewähr.</small></p>
+  <details><summary><small>Datenquellen</small></summary><small>
+    Gelände, Oberfläche, Bathymetrie: <a href="https://www.icgc.cat" target="_blank" rel="noopener">Institut Cartogràfic i Geològic de Catalunya</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>), bearbeitet.<br>
+    Tieferes Wasser: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a>.<br>
+    Gebäude: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL).<br>
+    Wetter: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0).<br>
+    Geländewirkung: eigene Rechnung mit OpenFOAM. 3D-Darstellung: <a href="vendor/LICENSE" target="_blank" rel="noopener">three.js (MIT)</a>.
+  </small></details>
+</div>
+<div class="panel" id="info">Ins Modell klicken, um Tiefe oder Höhe abzulesen.</div>
+<div class="panel" id="legend"></div>
+<div class="panel fold" id="wind">
+  <h1>Wind <small>(10 m Höhe)</small></h1>
+  <div><b id="wTime">–</b></div>
+  <input type="range" id="wSlider" step="1" aria-label="Zeitpunkt">
+  <label>Stromlinien: <select id="wModel"></select></label>
+  <label hidden>Ansicht: <select id="wMode"><option value="raw">reine Vorhersage</option><option value="terrain">Vorhersage + Gelände</option></select></label>
+  <label hidden>Farbkarte: <select id="wMap"><option value="">keine</option><option value="turn">Dreher</option><option value="factor">Windstärke</option></select></label>
+  <div id="wMapLegend"></div>
+  <div><small id="wNote"></small></div>
+  <div id="wLocal"></div>
+  <label hidden>Linienfarbe: <select id="wLineColor"><option value="speed">Windstärke</option><option value="turn">Dreher</option></select></label>
+  <div><small id="wScale"></small></div>
+  <label hidden>Dreher in Linienform: <select id="wBoost"><option value="1">1× (echt)</option><option value="3">3×</option><option value="5">5×</option></select></label>
+  <div id="wBoostNote" style="color:#a4361f;font-weight:600"></div>
+  <div><small id="wPlace"></small></div>
+  <table id="wTable"></table>
+  <div id="wAgree"></div>
+  <label><select id="wDays"><option value="3">3 Tage</option><option value="7">7 Tage</option></select> Verlauf: oben kn, unten Richtung</label>
+  <svg id="wChart"></svg>
+  <small id="wStatus"></small><br><button id="wReload">Neu laden</button>
+  <p><small>Reine Modellwerte, zwischen den Punkten geglättet. <b>Geländewirkung nur in den Ansichten „+ Gelände“ und „Testfall …“: vorläufige OpenFOAM-Rechnung, nicht an Messungen geprüft.</b> Wetterdaten: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)</small></p>
+</div>
+<div id="wTip" hidden></div>
+<svg id="compass" viewBox="-28 -28 56 56" aria-label="Nordpfeil">
+  <circle r="26" fill="#ffffffee"/>
+  <g id="needle"><path d="M0-20 L6 2 L-6 2Z" fill="#c0392b"/><path d="M0 20 L6 2 L-6 2Z" fill="#95a5a6"/><text y="-8" text-anchor="middle" font-size="9" fill="#fff">N</text></g>
+</svg>
+<script type="module" src="app.js"></script>
+</body>
+</html>

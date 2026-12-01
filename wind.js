@@ -1,0 +1,539 @@
+// Wettermodelle ueber Open-Meteo: Stromlinien ueber Land und Wasser, Zeitregler, Modellvergleich
+import * as THREE from 'three';
+
+const MODELS = [
+  { id: 'meteofrance_arome_france_hd', name: 'AROME HD', grid: '1,5 km', color: '#2a78d6', fine: true },
+  { id: 'italia_meteo_arpae_icon_2i', name: 'ICON-2I', grid: '2 km', color: '#eb6834', fine: true },
+  { id: 'dmi_harmonie_arome_europe', name: 'HARMONIE', grid: '2 km', color: '#1baf7a', fine: true },
+  { id: 'ecmwf_ifs', name: 'ECMWF', grid: '9 km', color: '#eda100', fine: false },
+];
+const ZONE = 'Europe/Madrid';
+const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+const $ = (id) => document.getElementById(id);
+const fmtTime = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtDay = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, weekday: 'short' });
+const fmtHour = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, hour: 'numeric', hourCycle: 'h23' });
+const dirText = (d) => `${COMPASS[Math.round(d / 22.5) % 16]} ${Math.round(d) % 360}°`;
+const angleDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+
+// Mittel ueber mehrere Punkte; die Richtung wird als Vektor gemittelt
+function average(values) {
+  const ok = values.filter(Boolean);
+  if (!ok.length) return null;
+  let x = 0, y = 0, speed = 0, gust = 0, nGust = 0;
+  for (const v of ok) {
+    speed += v.speed;
+    x += v.speed * Math.sin(v.dir * Math.PI / 180);
+    y += v.speed * Math.cos(v.dir * Math.PI / 180);
+    if (v.gust != null) { gust += v.gust; nGust++; }
+  }
+  return { speed: speed / ok.length, dir: (Math.atan2(x, y) * 180 / Math.PI + 360) % 360, gust: nGust ? gust / nGust : null };
+}
+
+// Messpunkte: gleichmaessiges Gitter ueber den ganzen Ausschnitt
+function gridPoints({ meta, z }) {
+  const { width: W, height: H, res, corners: { nw, ne, sw, se } } = meta;
+  const out = [], nx = 8, ny = 6; // Abstand etwa wie das feinste Modellraster
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const u = (i + 0.5) / nx, v = (j + 0.5) / ny;
+      const sea = z[Math.round(v * (H - 1)) * W + Math.round(u * (W - 1))] < -0.5;
+      const mix = (k) => (nw[k] * (1 - u) + ne[k] * u) * (1 - v) + (sw[k] * (1 - u) + se[k] * u) * v;
+      out.push({ x: (u - 0.5) * (W - 1) * res, y: (0.5 - v) * (H - 1) * res, lon: mix(0), lat: mix(1), sea });
+    }
+  }
+  return out;
+}
+
+async function request(points, cell) {
+  const query = new URLSearchParams({
+    latitude: points.map((p) => p.lat.toFixed(4)).join(','),
+    longitude: points.map((p) => p.lon.toFixed(4)).join(','),
+    hourly: 'wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+    models: MODELS.map((m) => m.id).join(','),
+    wind_speed_unit: 'kn', timeformat: 'unixtime', forecast_days: '7', cell_selection: cell,
+  });
+  let response;
+  for (let attempt = 1; ; attempt++) {
+    response = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`);
+    if (response.ok || attempt === 4 || (response.status < 500 && response.status !== 429)) break;
+    await new Promise((done) => setTimeout(done, 1500 * attempt)); // Dienst kurz ueberlastet
+  }
+  const json = await response.json();
+  if (!response.ok || json.error) throw new Error(json.reason || `HTTP ${response.status}`);
+  return Array.isArray(json) ? json : [json];
+}
+
+async function load(points) {
+  const list = new Array(points.length);
+  await Promise.all(['sea', 'land'].map(async (cell) => {
+    const index = points.map((p, i) => i).filter((i) => points[i].sea === (cell === 'sea'));
+    if (!index.length) return;
+    const answers = await request(index.map((i) => points[i]), cell);
+    index.forEach((i, k) => { list[i] = answers[k]; });
+  }));
+  const times = list[0].hourly.time;
+  // data[modell][punkt][stunde]
+  const data = MODELS.map((m) => list.map(({ hourly }) => times.map((_, t) => {
+    const speed = hourly[`wind_speed_10m_${m.id}`]?.[t], dir = hourly[`wind_direction_10m_${m.id}`]?.[t];
+    return speed == null || dir == null ? null : { speed, dir, gust: hourly[`wind_gusts_10m_${m.id}`]?.[t] ?? null };
+  })));
+  return { times, data };
+}
+
+// Farbe nach Geschwindigkeit in Knoten (feste Skala, damit Zeitpunkte vergleichbar bleiben)
+const SPEED = [[0, '#ffffff'], [6, '#fff3a0'], [12, '#ffc247'], [18, '#f7752b'], [24, '#d92b2b'], [30, '#8e1b6b']];
+function speedColor(v) {
+  for (let i = 1; i < SPEED.length; i++) {
+    const [b, cb] = SPEED[i], [a, ca] = SPEED[i - 1];
+    if (v <= b) return new THREE.Color(ca).lerp(new THREE.Color(cb), (v - a) / (b - a));
+  }
+  return new THREE.Color(SPEED.at(-1)[1]);
+}
+
+// Linienfarbe nach Dreher: gleiche Stufen und Farben wie die Farbkarte, ohne Dreher weiss
+function turnColor(turn) {
+  const m = MAPS.turn, level = m.limits.filter((limit) => Math.abs(turn) >= limit).length;
+  return new THREE.Color(level ? (turn < 0 ? m.neg : m.pos)[level - 1] : '#ffffff');
+}
+
+// Stromlinien aus den Punktwerten: dazwischen wird glatt interpoliert
+function makeStreamlines({ meta, z, canopy }, points) {
+  const { width: W, height: H, res } = meta;
+  const halfX = (W - 1) * res / 2, halfY = (H - 1) * res / 2;
+  const inside = (x, y) => Math.abs(x) <= halfX && Math.abs(y) <= halfY;
+  // Hoehe der Oberflaeche samt Bewuchs; ueber Wasser der Wasserspiegel. Hoechster Nachbar, damit nichts eintaucht
+  const surface = (x, y) => {
+    const col = Math.round((x + halfX) / res), row = Math.round((halfY - y) / res);
+    let top = 0;
+    for (let r = Math.max(0, row - 2); r <= Math.min(H - 1, row + 2); r++) {
+      for (let c = Math.max(0, col - 2); c <= Math.min(W - 1, col + 2); c++) top = Math.max(top, z[r * W + c] + canopy[r * W + c]);
+    }
+    return top;
+  };
+
+  const material = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uBase: { value: 0.22 } },
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      attribute vec3 tint; attribute float along; attribute float across; attribute float phase;
+      varying vec3 vTint; varying float vAlong; varying float vAcross; varying float vPhase;
+      void main() {
+        vTint = tint; vAlong = along; vAcross = across; vPhase = phase;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
+      uniform float uTime; uniform float uBase;
+      varying vec3 vTint; varying float vAlong; varying float vAcross; varying float vPhase;
+      void main() {
+        #include <logdepthbuf_fragment>
+        // vAlong ist die Laufzeit in "Windsekunden": schnellerer Wind laeuft sichtbar schneller
+        float head = fract(vAlong / 160.0 - uTime * 0.6 + vPhase);
+        float alpha = uBase + (1.0 - uBase) * head * head;
+        float edge = smoothstep(0.45, 0.6, abs(vAcross));
+        gl_FragColor = vec4(mix(vTint, vec3(0.01, 0.03, 0.06), edge), mix(alpha, 0.5, edge));
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+  mesh.frustumCulled = false;
+  mesh.onBeforeRender = () => { material.uniforms.uTime.value = performance.now() / 1000; };
+
+  function update(values, effect = null, byTurn = false, boost = 1) {
+    material.uniforms.uBase.value = byTurn && effect ? 0.75 : 0.22; // Farben muessen durchgehend lesbar sein
+    const known = points.map((p, i) => {
+      const v = values[i];
+      if (!v) return null;
+      const a = v.dir * Math.PI / 180; // Richtung "aus" -> Vektor "nach"
+      return { x: p.x, y: p.y, u: -v.speed * Math.sin(a), v: -v.speed * Math.cos(a), speed: v.speed };
+    }).filter(Boolean);
+
+    const terrain = (x, y) => {
+      const e = effect.at(x, y);
+      const shown = Math.max(-75, Math.min(75, e.turn * boost)); // Deckel, damit Linien nicht umkehren
+      const a = (effect.wind.dir + shown) * Math.PI / 180;
+      return { dx: -Math.sin(a), dy: -Math.cos(a), speed: effect.wind.speed * e.factor, turn: e.turn };
+    };
+
+    const field = effect ? terrain : (x, y) => {
+      let sum = 0, u = 0, v = 0, speed = 0;
+      for (const k of known) {
+        const w = Math.exp(-((x - k.x) ** 2 + (y - k.y) ** 2) / (2 * 900 ** 2)) + 1e-12;
+        sum += w; u += w * k.u; v += w * k.v; speed += w * k.speed;
+      }
+      const len = Math.hypot(u, v);
+      return len < 1e-9 ? null : { dx: u / len, dy: v / len, speed: speed / sum };
+    };
+
+    // Abstand zwischen den Linien: jede Rasterzelle gehoert hoechstens einer Linie
+    const CELL = 260, STEP = 60, taken = new Map();
+    const key = (x, y) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+    const free = (x, y, id) => (taken.get(key(x, y)) ?? id) === id;
+
+    function trace(x, y, sign, id) {
+      const out = [];
+      for (let n = 0; n < 220; n++) {
+        const a = field(x, y);
+        if (!a) break;
+        const m = field(x + sign * a.dx * STEP / 2, y + sign * a.dy * STEP / 2) ?? a; // Mittelpunktverfahren
+        x += sign * m.dx * STEP; y += sign * m.dy * STEP;
+        if (!inside(x, y) || !free(x, y, id)) break;
+        taken.set(key(x, y), id);
+        out.push({ x, y, speed: m.speed, turn: m.turn });
+      }
+      return out;
+    }
+
+    const pos = [], tint = [], along = [], across = [], phase = [], index = [];
+    let id = 0;
+    if (known.length || effect) {
+      for (let sy = -halfY + 150; sy < halfY; sy += 330) {
+        for (let sx = -halfX + 150; sx < halfX; sx += 330) {
+          if (!free(sx, sy, -1)) continue;
+          id++;
+          taken.set(key(sx, sy), id);
+          const back = trace(sx, sy, -1, id).reverse();
+          const line = [...back, { x: sx, y: sy, ...field(sx, sy) }, ...trace(sx, sy, 1, id)];
+          if (line.length < 5) continue;
+          const offset = (id * 0.618) % 1;
+          let t = 0;
+          line.forEach((p, i) => {
+            const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
+            const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+            const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+            if (i) t += STEP / Math.max(2, p.speed) * 6;
+            const color = byTurn && effect ? turnColor(p.turn) : speedColor(p.speed);
+            for (const side of [-1, 1]) {
+              const x = p.x + nx * side * 22, y = p.y + ny * side * 22;
+              pos.push(x, y, surface(x, y) + 12);
+              tint.push(color.r, color.g, color.b);
+              along.push(t); across.push(side); phase.push(offset);
+            }
+            if (i) {
+              const n = pos.length / 3;
+              index.push(n - 4, n - 3, n - 2, n - 3, n - 1, n - 2);
+            }
+          });
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('tint', new THREE.Float32BufferAttribute(tint, 3));
+    geo.setAttribute('along', new THREE.Float32BufferAttribute(along, 1));
+    geo.setAttribute('across', new THREE.Float32BufferAttribute(across, 1));
+    geo.setAttribute('phase', new THREE.Float32BufferAttribute(phase, 1));
+    geo.setIndex(index);
+    mesh.geometry.dispose();
+    mesh.geometry = geo;
+  }
+  return { mesh, update };
+}
+
+// Gelaendewirkung aus den vorab gerechneten OpenFOAM-Faellen (scripts/03_cfd.py)
+async function loadCfd() {
+  const response = await fetch('data/cfd.json', { cache: 'no-store' });
+  if (!response.ok) return [];
+  const { cases } = await response.json();
+  return Promise.all(cases.map(async (c) => {
+    const raw = new Float32Array(await (await fetch(`data/${c.file}`, { cache: 'no-store' })).arrayBuffer());
+    return { ...c, factor: raw.subarray(0, c.cols * c.rows), turn: raw.subarray(c.cols * c.rows) };
+  }));
+}
+
+// Staerkefaktor und Dreher an einem Ort; Raster beginnt im Nordwesten
+function sampler(c, meta) {
+  const halfX = meta.width * meta.res / 2, halfY = meta.height * meta.res / 2;
+  return (x, y) => {
+    const col = Math.max(0, Math.min(c.cols - 1.001, (x + halfX) / c.res - 0.5));
+    const row = Math.max(0, Math.min(c.rows - 1.001, (halfY - y) / c.res - 0.5));
+    const i = Math.floor(col), j = Math.floor(row), a = col - i, b = row - j, k = j * c.cols + i;
+    const mix = (v) => (v[k] * (1 - a) + v[k + 1] * a) * (1 - b) + (v[k + c.cols] * (1 - a) + v[k + c.cols + 1] * a) * b;
+    return { factor: mix(c.factor), turn: mix(c.turn) };
+  };
+}
+
+// Farbkarte auf dem Wasser, in Stufen, damit auch kleine Werte auffallen.
+// Dreher: links rot, rechts gruen (wie Backbord/Steuerbord); Staerke: weniger blau, mehr rot.
+const MAPS = {
+  turn: { value: (e) => e.turn, limits: [1, 3, 6, 10], unit: '°', low: 'dreht links', high: 'dreht rechts',
+    neg: ['#f2c4a8', '#e8946a', '#d95926', '#97350f'], pos: ['#b4dfce', '#6cc4a2', '#199e70', '#0b6246'] },
+  factor: { value: (e) => (e.factor - 1) * 100, limits: [3, 10, 20, 40], unit: ' %', low: 'weniger Wind', high: 'mehr Wind',
+    neg: ['#b7d3f2', '#79aae6', '#2a78d6', '#174a8c'], pos: ['#f5bcbb', '#ec8483', '#e34948', '#962a29'] },
+};
+const NEUTRAL = '#d9d8d4';
+
+function makeColorMap({ meta, z }) {
+  const { width: W, height: H, res } = meta;
+  const step = 3; // jeder dritte Gitterpunkt reicht (30 m)
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.floor(W / step);
+  canvas.height = Math.floor(H / step);
+  const g = canvas.getContext('2d');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.NearestFilter;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W * res, H * res),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
+  mesh.position.z = 6; // knapp ueber dem Wasserspiegel, unter den Stromlinien
+  mesh.visible = false;
+
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+  function update(kind, effect) {
+    mesh.visible = !!(kind && effect);
+    if (!mesh.visible) return;
+    const map = MAPS[kind], image = g.createImageData(canvas.width, canvas.height);
+    const neg = map.neg.map(rgb), pos = map.pos.map(rgb), neutral = rgb(NEUTRAL);
+    for (let j = 0; j < canvas.height; j++) {
+      for (let i = 0; i < canvas.width; i++) {
+        const col = i * step + 1, row = j * step + 1;
+        if (z[row * W + col] > -0.5) continue; // Land bleibt durchsichtig
+        const v = map.value(effect.at((col - (W - 1) / 2) * res, ((H - 1) / 2 - row) * res));
+        const level = map.limits.filter((limit) => Math.abs(v) >= limit).length;
+        const color = level ? (v < 0 ? neg : pos)[level - 1] : neutral;
+        image.data.set([...color, level ? 225 : 90], (j * canvas.width + i) * 4);
+      }
+    }
+    g.putImageData(image, 0, 0);
+    texture.needsUpdate = true;
+  }
+
+  function legend(kind) {
+    if (!kind) return '';
+    const m = MAPS[kind], box = (c) => `<span class="sw" style="background:${c};margin:0"></span>`;
+    const colors = [...[...m.neg].reverse(), NEUTRAL, ...m.pos];
+    return `<div>${colors.map(box).join('')}</div><small>${m.low} ← → ${m.high} · Stufen ab ${m.limits.join(' / ')}${m.unit}, grau darunter · ggü. dem Wind draußen</small>`;
+  }
+  return { mesh, update, legend };
+}
+
+export async function initWind(ctx) {
+  const points = gridPoints(ctx);
+  const { width: W, height: H, res } = ctx.meta;
+  for (const p of points) {
+    const col = Math.round(p.x / res + (W - 1) / 2), row = Math.round((H - 1) / 2 - p.y / res);
+    p.height = Math.max(0, ctx.z[row * W + col]);
+  }
+  const layer = new THREE.Group(); // haengt an der ueberhoehten Welt und folgt so dem Gelaende
+  ctx.world.add(layer);
+  const stream = makeStreamlines(ctx, points);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(90, 140, 32),
+    new THREE.MeshBasicMaterial({ color: '#c0392b', side: THREE.DoubleSide, depthTest: false }));
+  ring.visible = false;
+  const colorMap = makeColorMap(ctx);
+  layer.add(stream.mesh, ring, colorMap.mesh);
+
+  let times = [], data = [], start = 0, t = 0, model = 0, selected = null, days = 3;
+  const cases = await loadCfd().catch(() => []);
+  let mode = 'raw', clicked = null, mapKind = '', byTurn = false, boost = 1;
+  $('wBoost').closest('label').hidden = !cases.length;
+  $('wLineColor').closest('label').hidden = !cases.length;
+  const speedScale = () => SPEED.map(([v, c]) => `<span><span class="sw" style="background:${c}"></span>${v}</span>`).join(' ') + ' kn';
+  $('wMap').closest('label').hidden = !cases.length;
+  $('wMode').closest('label').hidden = !cases.length;
+  cases.sort((a, b) => a.dir - b.dir);
+  $('wMode').querySelector('option[value="test"]')?.remove();
+  cases.forEach((c) => $('wMode').add(new Option(`Testfall ${dirText(c.dir)}, 10 kn`, `test:${c.dir}`)));
+
+  // Referenz "draussen": die vier Wasserpunkte mit dem groessten Abstand zum Land
+  const landPoints = points.filter((p) => !p.sea);
+  const offshore = points.map((p, i) => ({ i, d: p.sea ? Math.min(...landPoints.map((q) => Math.hypot(p.x - q.x, p.y - q.y))) : -1 }))
+    .filter((o) => o.d >= 0).sort((a, b) => b.d - a.d).slice(0, 4).map((o) => o.i);
+
+  // Liefert den Anstroemwind und die darauf bezogene Gelaendewirkung, sonst null samt Begruendung
+  function terrainEffect() {
+    if (mode === 'raw' || !cases.length) return { effect: null, note: '' };
+    const wind = mode.startsWith('test:') ? { speed: 10, dir: +mode.slice(5) } : average(offshore.map((i) => data[model][i][t]));
+    if (!wind) return { effect: null, note: 'Keine Modelldaten für diesen Zeitpunkt.' };
+    const best = cases.reduce((a, b) => (angleDiff(b.dir, wind.dir) < angleDiff(a.dir, wind.dir) ? b : a));
+    if (angleDiff(best.dir, wind.dir) > 22.5) {
+      return { effect: null, note: `Für Wind aus ${dirText(wind.dir)} ist noch nichts gerechnet (vorhanden: ${cases.map((c) => dirText(c.dir)).join(', ')}). Gezeigt wird die reine Vorhersage.` };
+    }
+    const sample = sampler(best, ctx.meta);
+    const ref = offshore.map((i) => sample(points[i].x, points[i].y));
+    const refFactor = ref.reduce((s, r) => s + r.factor, 0) / ref.length;
+    const refTurn = ref.reduce((s, r) => s + r.turn, 0) / ref.length;
+    const at = (x, y) => { const e = sample(x, y); return { factor: e.factor / refFactor, turn: e.turn - refTurn }; };
+    return { effect: { wind, at }, note: `Draußen ${wind.speed.toFixed(0)} kn aus ${dirText(wind.dir)}, gerechneter Fall ${dirText(best.dir)} (Netz ${best.raster} m).${best.unrest ? ` Rechenschwankung: ${best.unrest.dreher.toFixed(1)}°, ${(best.unrest.staerke * 100).toFixed(1)} % – kleinere Unterschiede sind nicht aussagekräftig.` : ''}` };
+  }
+
+  function drawLocal(effect) {
+    if (!effect || !clicked) { $('wLocal').textContent = effect ? 'Ins Modell klicken zeigt die Wirkung an diesem Ort.' : ''; return; }
+    const e = effect.at(clicked.x, clicked.y);
+    const side = Math.abs(e.turn) < 0.5 ? '' : e.turn > 0 ? ' nach rechts' : ' nach links';
+    $('wLocal').innerHTML = `Am Klickpunkt: <b>${(effect.wind.speed * e.factor).toFixed(1)} kn</b> (${Math.round((e.factor - 1) * 100)} % ggü. draußen), Dreher <b>${Math.abs(e.turn).toFixed(0)}°</b>${side}`;
+  }
+  const valueAt = (m, hour) => selected == null ? average(data[m].filter((_, i) => points[i].sea).map((p) => p[hour])) : data[m][selected][hour];
+  const lastHour = (m) => data[m][0].reduce((last, v, i) => (v ? i : last), -1);
+
+  $('wModel').innerHTML = MODELS.map((m, i) => `<option value="${i}">${m.name} (${m.grid})</option>`).join('');
+
+  let drawn = '';
+  function drawLines() {
+    ring.visible = selected != null;
+    if (selected != null) ring.position.set(points[selected].x, points[selected].y, points[selected].height + 20);
+    const { effect, note } = terrainEffect();
+    $('wNote').textContent = note;
+    drawLocal(effect);
+    $('wScale').innerHTML = byTurn && effect
+      ? 'Linien: <span style="color:#d95926">■</span> dreht links · □ unter 1° · <span style="color:#199e70">■</span> dreht rechts (dunkler = stärker)'
+      : speedScale();
+    $('wBoostNote').textContent = boost > 1 && effect ? `⚠ Linienform zeigt Dreher ${boost}-fach überzeichnet. Zahlen und Farben sind echt.` : '';
+    $('wMapLegend').innerHTML = effect ? colorMap.legend(mapKind) : '';
+    const wanted = `${mode}/${mapKind}/${byTurn}/${boost}/${model}/${t}/${times[0]}`;
+    if (wanted === drawn) return;
+    drawn = wanted;
+    stream.update(data[model].map((p) => p[t]), effect, byTurn, boost);
+    colorMap.update(mapKind, effect);
+  }
+
+  function drawTable() {
+    $('wTime').textContent = fmtTime.format(times[t] * 1000);
+    $('wPlace').innerHTML = selected == null ? 'Mittel über die Wasserfläche'
+      : `Punkt ${points[selected].lat.toFixed(3)}° N, ${points[selected].lon.toFixed(3)}° O <a href="#" id="wAll">Mittel</a>`;
+    $('wAll')?.addEventListener('click', (e) => { e.preventDefault(); selected = null; draw(); });
+    const rows = MODELS.map((m, i) => {
+      const v = valueAt(i, t);
+      const cells = v ? `<td><b>${v.speed.toFixed(0)}</b></td><td>${v.gust == null ? '–' : v.gust.toFixed(0)}</td><td>${dirText(v.dir)}</td>`
+        : `<td colspan="3"><small>${lastHour(i) < 0 ? 'keine Daten' : 'nur bis ' + fmtTime.format(times[lastHour(i)] * 1000)}</small></td>`;
+      return `<tr data-m="${i}" class="${i === model ? 'on' : ''}"><td><span class="key" style="background:${m.color}"></span>${m.name}</td>${cells}</tr>`;
+    });
+    $('wTable').innerHTML = '<tr><th>Modell</th><th>kn</th><th>Böen</th><th>aus</th></tr>' + rows.join('');
+    $('wTable').querySelectorAll('tr[data-m]').forEach((tr) => { tr.onclick = () => { model = +tr.dataset.m; $('wModel').value = model; draw(); }; });
+
+    // Einigkeit nur zwischen den feinen Modellen
+    const fine = MODELS.map((m, i) => (m.fine ? valueAt(i, t) : null)).filter(Boolean);
+    if (fine.length < 2) { $('wAgree').textContent = 'Zu diesem Zeitpunkt weniger als zwei feine Modelle.'; return; }
+    const dv = Math.max(...fine.map((v) => v.speed)) - Math.min(...fine.map((v) => v.speed));
+    const dd = Math.max(...fine.flatMap((a) => fine.map((b) => angleDiff(a.dir, b.dir))));
+    const light = Math.max(...fine.map((v) => v.speed)) < 4;
+    const verdict = light ? '〰 Schwachwind, Richtung unsicher'
+      : dv <= 3 && dd <= 20 ? '✔ weitgehend einig' : dv <= 6 && dd <= 45 ? '◐ teilweise einig' : '✖ uneinig';
+    $('wAgree').innerHTML = `<b>${verdict}</b><br><small>${fine.length} feine Modelle: Spanne ${dv.toFixed(0)} kn, ${dd.toFixed(0)}°</small>`;
+  }
+
+  // Zwei getrennte Diagramme: Geschwindigkeit (Linien) und Richtung (Punkte, kein Sprung bei Nord)
+  const CW = 300, PAD = 26, SH = 100, DH = 80, GAP = 18;
+  const end = () => Math.min(times.length - 1, start + days * 24);
+  const xOf = (i) => PAD + (i - start) / (end() - start) * (CW - PAD - 4);
+
+  function drawChart() {
+    const idx = [];
+    for (let i = start; i <= end(); i++) idx.push(i);
+    const series = MODELS.map((_, m) => idx.map((i) => valueAt(m, i)));
+    const top = Math.max(10, Math.ceil(Math.max(...series.flat().map((v) => v?.speed ?? 0)) / 5) * 5);
+    const ys = (v) => 8 + (1 - v / top) * (SH - 8);
+    const yd = (d) => SH + GAP + d / 360 * DH;
+    let svg = '';
+    for (let k = 0; k <= 2; k++) {
+      const v = top * k / 2;
+      svg += `<line class="grid" x1="${PAD}" x2="${CW - 4}" y1="${ys(v)}" y2="${ys(v)}"/><text x="${PAD - 4}" y="${ys(v) + 3}" text-anchor="end">${v % 1 ? v.toFixed(1) : v}</text>`;
+    }
+    ['N', 'O', 'S', 'W', 'N'].forEach((name, k) => {
+      svg += `<line class="grid" x1="${PAD}" x2="${CW - 4}" y1="${yd(k * 90)}" y2="${yd(k * 90)}"/><text x="${PAD - 4}" y="${yd(k * 90) + 3}" text-anchor="end">${name}</text>`;
+    });
+    for (const i of idx) {
+      if (+fmtHour.formatToParts(times[i] * 1000).find((p) => p.type === 'hour').value !== 0) continue;
+      svg += `<line class="day" x1="${xOf(i)}" x2="${xOf(i)}" y1="8" y2="${SH + GAP + DH}"/><text x="${xOf(i) + 2}" y="${SH + 12}">${fmtDay.format(times[i] * 1000)}</text>`;
+    }
+    series.forEach((values, m) => {
+      let path = '', pen = false;
+      values.forEach((v, k) => {
+        if (!v) { pen = false; return; }
+        path += `${pen ? 'L' : 'M'}${xOf(idx[k]).toFixed(1)} ${ys(v.speed).toFixed(1)}`;
+        pen = true;
+        if (k % days === 0) svg += `<circle cx="${xOf(idx[k]).toFixed(1)}" cy="${yd(v.dir).toFixed(1)}" r="1.7" fill="${MODELS[m].color}"/>`;
+      });
+      svg += `<path d="${path}" fill="none" stroke="${MODELS[m].color}" stroke-width="${m === model ? 2.5 : 1.3}"/>`;
+    });
+    if (t <= end()) svg += `<line class="now" x1="${xOf(t)}" x2="${xOf(t)}" y1="8" y2="${SH + GAP + DH}"/>`;
+    svg += `<line id="wHover" class="hover" y1="8" y2="${SH + GAP + DH}" visibility="hidden"/>`;
+    $('wChart').setAttribute('viewBox', `0 0 ${CW} ${SH + GAP + DH + 6}`);
+    $('wChart').innerHTML = svg;
+  }
+
+  function draw() {
+    if (!times.length) return;
+    drawLines();
+    drawTable();
+    drawChart();
+  }
+
+  const hourAt = (e) => {
+    const box = $('wChart').getBoundingClientRect();
+    const x = (e.clientX - box.left) / box.width * CW;
+    return Math.max(start, Math.min(end(), Math.round(start + (x - PAD) / (CW - PAD - 4) * (end() - start))));
+  };
+  const setHour = (hour) => { t = hour; $('wSlider').value = t; draw(); };
+  $('wChart').addEventListener('pointermove', (e) => {
+    if (!times.length) return;
+    const i = hourAt(e), line = $('wHover'), tip = $('wTip');
+    line.setAttribute('x1', xOf(i)); line.setAttribute('x2', xOf(i)); line.setAttribute('visibility', 'visible');
+    tip.innerHTML = `<b>${fmtTime.format(times[i] * 1000)}</b>` + MODELS.map((m, k) => {
+      const v = valueAt(k, i);
+      return v ? `<div><span class="key" style="background:${m.color}"></span>${m.name}: ${v.speed.toFixed(0)} kn, ${dirText(v.dir)}</div>` : '';
+    }).join('');
+    tip.hidden = false;
+    tip.style.top = `${Math.max(8, e.clientY - tip.offsetHeight - 12)}px`;
+    tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, e.clientX - tip.offsetWidth / 2))}px`;
+  });
+  $('wChart').addEventListener('pointerleave', () => { $('wTip').hidden = true; $('wHover')?.setAttribute('visibility', 'hidden'); });
+  $('wChart').addEventListener('click', (e) => { if (times.length) setHour(hourAt(e)); });
+  $('wSlider').oninput = (e) => setHour(+e.target.value);
+  $('wModel').onchange = (e) => { model = +e.target.value; draw(); };
+  $('wDays').onchange = (e) => { days = +e.target.value; $('wSlider').max = end(); setHour(Math.min(t, end())); };
+  $('wMode').onchange = (e) => { mode = e.target.value; draw(); };
+  $('wMap').onchange = (e) => {
+    mapKind = e.target.value;
+    // Eine Farbkarte braucht Gelaendewirkung: sonst auf den Testfall wechseln
+    if (mapKind && !terrainEffect().effect) { mode = `test:${cases[0].dir}`; $('wMode').value = mode; }
+    draw();
+  };
+  $('wLineColor').onchange = (e) => {
+    byTurn = e.target.value === 'turn';
+    if (byTurn && !terrainEffect().effect) { mode = `test:${cases[0].dir}`; $('wMode').value = mode; }
+    draw();
+  };
+  $('wBoost').onchange = (e) => {
+    boost = +e.target.value;
+    if (boost > 1 && !terrainEffect().effect) { mode = `test:${cases[0].dir}`; $('wMode').value = mode; }
+    draw();
+  };
+  $('wLines').onchange = (e) => { stream.mesh.visible = e.target.checked; };
+
+  async function refresh() {
+    $('wStatus').textContent = 'Lade Wettermodelle …';
+    try {
+      ({ times, data } = await load(points));
+      drawn = '';
+      const now = Date.now() / 1000;
+      const first = times.findIndex((time) => time > now - 3600);
+      start = Math.max(0, first);
+      t = Math.max(start, Math.min(t || start, end()));
+      Object.assign($('wSlider'), { min: start, max: end(), value: t });
+      $('wStatus').textContent = `Abgerufen ${fmtTime.format(Date.now())} (Ortszeit Spanien)`;
+      draw();
+    } catch (err) {
+      $('wStatus').textContent = `Wetterdaten nicht geladen: ${err.message}`;
+      console.error(err);
+    }
+  }
+  $('wReload').onclick = refresh;
+  await refresh();
+
+  return {
+    // Klick ins Wasser waehlt den naechsten Messpunkt
+    pick(p) {
+      let best = null, dist = 1200;
+      points.forEach((q, i) => { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d < dist) { best = i; dist = d; } });
+      selected = best;
+      clicked = { x: p.x, y: p.y };
+      draw();
+    },
+  };
+}
