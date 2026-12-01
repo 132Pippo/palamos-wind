@@ -1,18 +1,17 @@
 // Wettermodelle ueber Open-Meteo: Stromlinien ueber Land und Wasser, Zeitregler, Modellvergleich
 import * as THREE from 'three';
 
-const MODELS = [
-  { id: 'meteofrance_arome_france_hd', km: 1.5, name: 'AROME HD', grid: '1,5 km', color: '#2a78d6', fine: true },
-  { id: 'italia_meteo_arpae_icon_2i', km: 2, name: 'ICON-2I', grid: '2 km', color: '#eb6834', fine: true },
-  { id: 'dmi_harmonie_arome_europe', km: 2, name: 'HARMONIE', grid: '2 km', color: '#1baf7a', fine: true },
-  { id: 'ecmwf_ifs', km: 9, name: 'ECMWF', grid: '9 km', color: '#eda100', fine: false },
-];
-const ZONE = 'Europe/Madrid';
+// Modelle, Zeitzone und Zeitformate stammen aus der Konfiguration des Reviers (siehe configure)
+let MODELS = [], ZONE = 'UTC', fmtTime, fmtDay, fmtHour;
+function configure(site) {
+  MODELS = site.models;
+  ZONE = site.timezone;
+  fmtTime = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  fmtDay = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, weekday: 'short' });
+  fmtHour = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, hour: 'numeric', hourCycle: 'h23' });
+}
 const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 const $ = (id) => document.getElementById(id);
-const fmtTime = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const fmtDay = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, weekday: 'short' });
-const fmtHour = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, hour: 'numeric', hourCycle: 'h23' });
 const dirText = (d) => `${COMPASS[Math.round(d / 22.5) % 16]} ${Math.round(d) % 360}°`;
 const angleDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 
@@ -255,12 +254,12 @@ function makeStreamlines(ctx, points) {
 }
 
 // Gelaendewirkung aus den vorab gerechneten OpenFOAM-Faellen (scripts/03_cfd.py)
-async function loadCfd() {
-  const response = await fetch('data/cfd.json', { cache: 'no-store' });
+async function loadCfd(site) {
+  const response = await fetch(`data/${site}/cfd.json`, { cache: 'no-store' });
   if (!response.ok) return [];
   const { cases } = await response.json();
   return Promise.all(cases.map(async (c) => {
-    const raw = new Float32Array(await (await fetch(`data/${c.file}`, { cache: 'no-store' })).arrayBuffer());
+    const raw = new Float32Array(await (await fetch(`data/${site}/${c.file}`, { cache: 'no-store' })).arrayBuffer());
     return { ...c, factor: raw.subarray(0, c.cols * c.rows), turn: raw.subarray(c.cols * c.rows) };
   }));
 }
@@ -448,6 +447,7 @@ function makeColorMap({ meta, z }) {
 }
 
 export async function initWind(ctx) {
+  configure(ctx.site);
   const points = gridPoints(ctx);
   const { width: W, height: H, res } = ctx.meta;
   for (const p of points) {
@@ -464,7 +464,7 @@ export async function initWind(ctx) {
   layer.add(stream.mesh, ring, colorMap.mesh);
 
   let times = [], data = [], start = 0, t = 0, model = 0, selected = null, days = 3;
-  const cases = await loadCfd().catch(() => []);
+  const cases = await loadCfd(ctx.site.id).catch(() => []);
   let mode = 'raw', clicked = null, mapKind = '', byTurn = false, boost = 1;
   $('wBoost').closest('label').hidden = !cases.length;
   $('wLineColor').closest('label').hidden = !cases.length;

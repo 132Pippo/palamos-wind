@@ -1,0 +1,103 @@
+{
+ "sites": [
+  {
+   "id": "duemmer",
+   "name": "Dümmer",
+   "label": "Dümmer (Niedersachsen)",
+   "timezone": "Europe/Berlin",
+   "models": [
+    {
+     "id": "dwd_icon_d2",
+     "name": "ICON-D2",
+     "grid": "2 km",
+     "km": 2.2,
+     "color": "#2a78d6",
+     "fine": true
+    },
+    {
+     "id": "meteofrance_arome_france_hd",
+     "name": "AROME HD",
+     "grid": "1,5 km",
+     "km": 1.5,
+     "color": "#eb6834",
+     "fine": true
+    },
+    {
+     "id": "knmi_harmonie_arome_europe",
+     "name": "HARMONIE KNMI",
+     "grid": "2 km",
+     "km": 2.5,
+     "color": "#1baf7a",
+     "fine": true
+    },
+    {
+     "id": "dmi_harmonie_arome_europe",
+     "name": "HARMONIE DMI",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#eda100",
+     "fine": true
+    },
+    {
+     "id": "ecmwf_ifs",
+     "name": "ECMWF",
+     "grid": "9 km",
+     "km": 9,
+     "color": "#e87ba4",
+     "fine": false
+    }
+   ],
+   "attribution": [
+    "Gelände und Oberfläche: © GeoBasis-DE/LGLN 2016–2017 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), Daten geändert."
+   ],
+   "waterKind": "lake",
+   "hasDepth": false
+  },
+  {
+   "id": "palamos",
+   "name": "Palamós",
+   "label": "Palamós (Costa Brava)",
+   "timezone": "Europe/Madrid",
+   "models": [
+    {
+     "id": "meteofrance_arome_france_hd",
+     "name": "AROME HD",
+     "grid": "1,5 km",
+     "km": 1.5,
+     "color": "#2a78d6",
+     "fine": true
+    },
+    {
+     "id": "italia_meteo_arpae_icon_2i",
+     "name": "ICON-2I",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#eb6834",
+     "fine": true
+    },
+    {
+     "id": "dmi_harmonie_arome_europe",
+     "name": "HARMONIE",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#1baf7a",
+     "fine": true
+    },
+    {
+     "id": "ecmwf_ifs",
+     "name": "ECMWF",
+     "grid": "9 km",
+     "km": 9,
+     "color": "#eda100",
+     "fine": false
+    }
+   ],
+   "attribution": [
+    "Gelände, Oberfläche, Bathymetrie: <a href=\"https://www.icgc.cat\" target=\"_blank\" rel=\"noopener\">Institut Cartogràfic i Geològic de Catalunya</a> (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), bearbeitet.",
+    "Tieferes Wasser: <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>."
+   ],
+   "waterKind": "sea",
+   "hasDepth": true
+  }
+ ]
+}

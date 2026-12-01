@@ -3,8 +3,9 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { initWind } from './wind.js';
 
 const $ = (id) => document.getElementById(id);
+let base = 'data/';
 const bin = async (file, Type) => {
-  const r = await fetch(`data/${file}`);
+  const r = await fetch(`${base}${file}`);
   if (!r.ok) throw new Error(`${file}: ${r.status}`);
   return new Type(await r.arrayBuffer());
 };
@@ -12,6 +13,8 @@ const bin = async (file, Type) => {
 // Tiefenfarben: flach = hell, tief = dunkel
 const DEPTH = [[0, '#d9f6ee'], [2, '#a8e6df'], [5, '#74cfd8'], [10, '#49acd0'], [20, '#2c82bd'], [30, '#1f609f'], [50, '#17407a'], [80, '#0e2654']];
 const LAND = [[0, '#e8dcb5'], [3, '#d6cf9f'], [40, '#bdbb85'], [120, '#a99e72'], [300, '#8f7f62']];
+const LAND_LAKE = [[0, '#c5d29a'], [10, '#b1c183'], [50, '#a2a877'], [150, '#8f8a68']]; // Flachland: gruener
+const LAKE_COLOR = '#5f9fc7';
 
 function ramp(stops, v) {
   if (v <= stops[0][0]) return new THREE.Color(stops[0][1]);
@@ -28,11 +31,35 @@ for (const panel of document.querySelectorAll('.fold')) {
   panel.classList.toggle('closed', innerWidth < 600);
 }
 
+// Revier waehlen: Adresse (?site=...), sonst zuletzt benutzt, sonst das erste
+function chooseSite(sites) {
+  let saved = null;
+  try { saved = localStorage.getItem('revier'); } catch { /* ohne Speicher weiter */ }
+  const wanted = new URLSearchParams(location.search).get('site') || saved;
+  return sites.find((s) => s.id === wanted) ?? sites[0];
+}
+
 async function main() {
-  const meta = await (await fetch('data/meta.json')).json();
+  const { sites } = await (await fetch('data/sites.json')).json();
+  const site = chooseSite(sites);
+  base = `data/${site.id}/`;
+  $('siteSelect').innerHTML = sites.map((s) => `<option value="${s.id}">${s.label}</option>`).join('');
+  $('siteSelect').value = site.id;
+  $('siteSelect').onchange = (e) => {
+    try { localStorage.setItem('revier', e.target.value); } catch { /* egal */ }
+    location.search = `?site=${e.target.value}`;
+  };
+  $('sources').innerHTML = [...site.attribution,
+    'Gebäude: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL).',
+    'Wetter: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0).',
+    'Geländewirkung: eigene Rechnung mit OpenFOAM. 3D-Darstellung: <a href="vendor/LICENSE" target="_blank" rel="noopener">three.js (MIT)</a>.',
+  ].join('<br>');
+  document.title = `${site.name} – Revieranalyse 3D`;
+
+  const meta = await (await fetch(`${base}meta.json`)).json();
   const [z, canopy, source, buildings] = await Promise.all([
     bin('terrain.bin', Float32Array), bin('canopy.bin', Float32Array), bin('source.bin', Uint8Array),
-    (await fetch('data/buildings.json')).json(),
+    (await fetch(`${base}buildings.json`)).json(),
   ]);
   const { width: W, height: H, res } = meta;
   const sizeX = (W - 1) * res, sizeY = (H - 1) * res;
@@ -79,7 +106,10 @@ async function main() {
   geo.setAttribute('elev', new THREE.BufferAttribute(elev, 1));
   geo.setAttribute('coarse', new THREE.BufferAttribute(coarse, 1));
 
-  const uniforms = { uContours: { value: 1 }, uQuality: { value: 0 } };
+  const uniforms = { uContours: { value: meta.hasDepth ? 1 : 0 }, uQuality: { value: 0 } };
+  if (!meta.hasDepth) { // See ohne Tiefendaten: keine Tiefenlinien, keine Datenguete-Markierung
+    for (const id of ['contours', 'quality']) $(id).closest('label').hidden = true;
+  }
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -104,7 +134,8 @@ async function main() {
     for (let i = 0; i < W * H; i++) {
       const h = z[i], veg = withCanopy ? canopy[i] : 0;
       pos.setZ(i, h + veg);
-      const c = h < 0 ? ramp(DEPTH, -h) : ramp(LAND, h);
+      const c = h < 0 ? (meta.hasDepth ? ramp(DEPTH, -h) : new THREE.Color(LAKE_COLOR))
+        : ramp(meta.waterKind === 'lake' ? LAND_LAKE : LAND, h);
       if (veg > 1.5) c.lerp(green, Math.min(0.9, 0.45 + veg / 25));
       c.toArray(colors, i * 3);
     }
@@ -160,11 +191,12 @@ async function main() {
   $('persp').onclick = () => view(false);
   view(false);
 
+  $('legend').hidden = !meta.hasDepth;
   $('legend').innerHTML = '<b>Tiefe (m)</b>' + DEPTH.filter(([d]) => d <= Math.max(5, -meta.zmin) * 1.4)
     .map(([d, c]) => `<span><span class="sw" style="background:${c}"></span>${d}</span>`).join('');
 
   let wind = null;
-  initWind({ world, meta, z, canopy }).then((w) => { wind = w; }).catch((e) => console.error(e));
+  initWind({ world, meta, z, canopy, site }).then((w) => { wind = w; }).catch((e) => console.error(e));
 
   // Klick (ohne Ziehen) liest Tiefe bzw. Hoehe ab
   const ray = new THREE.Raycaster();
@@ -188,7 +220,8 @@ async function main() {
       const { nw, ne, sw, se } = meta.corners;
       return (nw[k] * (1 - u) + ne[k] * u) * (1 - v) + (sw[k] * (1 - u) + se[k] * u) * v;
     };
-    const what = z[i] < 0 ? `Wassertiefe <b>${(-z[i]).toFixed(1)} m</b>` : `Geländehöhe <b>${z[i].toFixed(1)} m</b>`;
+    const what = z[i] < 0 ? (meta.hasDepth ? `Wassertiefe <b>${(-z[i]).toFixed(1)} m</b>` : '<b>Wasserfläche</b> (Tiefe nicht modelliert)')
+      : `Höhe <b>${z[i].toFixed(1)} m</b>${meta.waterKind === 'lake' ? ' über dem Seespiegel' : ''}`;
     const veg = canopy[i] > 1.5 ? `<br>Bewuchs ca. ${canopy[i].toFixed(0)} m hoch` : '';
     $('info').classList.add('filled');
     $('info').innerHTML = `${what}${veg}<br>${mix(1).toFixed(5)}° N, ${mix(0).toFixed(5)}° O<br><small>Quelle: ${meta.sources[source[i]]}</small>`;

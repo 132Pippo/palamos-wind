@@ -7,6 +7,7 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe0ee; font: 13px/1.4 system-ui, sans-serif; color: #16232e; }
   canvas { display: block; }
+  [hidden] { display: none !important; }
   .panel { position: fixed; background: rgba(255,255,255,.93); border-radius: 8px; padding: 10px 12px; box-shadow: 0 2px 10px rgba(0,0,0,.18); }
   #controls { top: 12px; left: 12px; width: 220px; }
   #legend { left: 50%; transform: translateX(-50%); bottom: 12px; display: flex; gap: 8px; align-items: center; white-space: nowrap; padding: 6px 10px; }
@@ -52,6 +53,7 @@
 <body>
 <div class="panel fold" id="controls">
   <h1 id="title">Lade …</h1>
+  <label>Revier: <select id="siteSelect"></select></label>
   <label>Überhöhung: <b id="exVal"></b><input type="range" id="exag" min="1" max="10" step="0.5" value="4"></label>
   <label><input type="checkbox" id="contours" checked> Tiefenlinien (5 m)</label>
   <label><input type="checkbox" id="water"> Wasseroberfläche</label>
@@ -61,13 +63,7 @@
   <label><input type="checkbox" id="wLines" checked> Wind-Stromlinien</label>
   <button id="top">Draufsicht</button><button id="persp">Schrägansicht</button>
   <p><small>Links ziehen: drehen · verschieben: Umschalt + links ziehen, Mausrad gedrückt ziehen, Pfeiltasten oder rechts ziehen · Rad drehen: zoomen · Klick: Tiefe/Höhe.<br>Am Handy: ein Finger dreht, zwei Finger verschieben und zoomen, antippen liest ab.<br><b>Nicht zur Navigation verwenden.</b> Private, ungeprüfte Modellrechnung ohne Gewähr.</small></p>
-  <details><summary><small>Datenquellen</small></summary><small>
-    Gelände, Oberfläche, Bathymetrie: <a href="https://www.icgc.cat" target="_blank" rel="noopener">Institut Cartogràfic i Geològic de Catalunya</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>), bearbeitet.<br>
-    Tieferes Wasser: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a>.<br>
-    Gebäude: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL).<br>
-    Wetter: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0).<br>
-    Geländewirkung: eigene Rechnung mit OpenFOAM. 3D-Darstellung: <a href="vendor/LICENSE" target="_blank" rel="noopener">three.js (MIT)</a>.
-  </small></details>
+  <details><summary><small>Datenquellen</small></summary><small id="sources"></small></details>
 </div>
 <div class="panel" id="info">Ins Modell klicken, um Tiefe oder Höhe abzulesen.</div>
 <div class="panel" id="legend"></div>
