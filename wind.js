@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 
 const MODELS = [
-  { id: 'meteofrance_arome_france_hd', name: 'AROME HD', grid: '1,5 km', color: '#2a78d6', fine: true },
-  { id: 'italia_meteo_arpae_icon_2i', name: 'ICON-2I', grid: '2 km', color: '#eb6834', fine: true },
-  { id: 'dmi_harmonie_arome_europe', name: 'HARMONIE', grid: '2 km', color: '#1baf7a', fine: true },
-  { id: 'ecmwf_ifs', name: 'ECMWF', grid: '9 km', color: '#eda100', fine: false },
+  { id: 'meteofrance_arome_france_hd', km: 1.5, name: 'AROME HD', grid: '1,5 km', color: '#2a78d6', fine: true },
+  { id: 'italia_meteo_arpae_icon_2i', km: 2, name: 'ICON-2I', grid: '2 km', color: '#eb6834', fine: true },
+  { id: 'dmi_harmonie_arome_europe', km: 2, name: 'HARMONIE', grid: '2 km', color: '#1baf7a', fine: true },
+  { id: 'ecmwf_ifs', km: 9, name: 'ECMWF', grid: '9 km', color: '#eda100', fine: false },
 ];
 const ZONE = 'Europe/Madrid';
 const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -97,8 +97,42 @@ function turnColor(turn) {
   return new THREE.Color(level ? (turn < 0 ? m.neg : m.pos)[level - 1] : '#ffffff');
 }
 
-// Stromlinien aus den Punktwerten: dazwischen wird glatt interpoliert
-function makeStreamlines({ meta, z, canopy }, points) {
+// Wasser oder Land an einem Ort des 3D-Gitters
+function waterTest({ meta, z }) {
+  const { width: W, height: H, res } = meta;
+  return (x, y) => {
+    const col = Math.max(0, Math.min(W - 1, Math.round(x / res + (W - 1) / 2)));
+    const row = Math.max(0, Math.min(H - 1, Math.round((H - 1) / 2 - y / res)));
+    return z[row * W + col] < -0.5;
+  };
+}
+
+// Raeumliches Windfeld des Modells, glatt zwischen den Abfragepunkten. Ueber Wasser zaehlen nur
+// die Wasserpunkte, ueber Land nur die Landpunkte, damit sich beides nicht vermischt.
+function modelField(isWater, points, values) {
+  const known = points.map((p, i) => {
+    const v = values[i];
+    if (!v) return null;
+    const a = v.dir * Math.PI / 180; // Richtung "aus" -> Vektor "nach"
+    return { x: p.x, y: p.y, sea: p.sea, u: -v.speed * Math.sin(a), v: -v.speed * Math.cos(a), speed: v.speed };
+  }).filter(Boolean);
+  const groups = { true: known.filter((k) => k.sea), false: known.filter((k) => !k.sea) };
+  return (x, y) => {
+    const own = groups[isWater(x, y)];
+    let sum = 0, u = 0, v = 0, speed = 0;
+    for (const k of own.length ? own : known) {
+      const w = Math.exp(-((x - k.x) ** 2 + (y - k.y) ** 2) / (2 * 900 ** 2)) + 1e-12;
+      sum += w; u += w * k.u; v += w * k.v; speed += w * k.speed;
+    }
+    if (!sum || Math.hypot(u, v) < 1e-9) return null;
+    return { speed: speed / sum, dir: (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360 };
+  };
+}
+
+// Stromlinien: Modellfeld bzw. einheitlicher Testwind, optional veraendert durch das Gelaende
+function makeStreamlines(ctx, points) {
+  const { meta, z, canopy } = ctx;
+  const isWater = waterTest(ctx);
   const { width: W, height: H, res } = meta;
   const halfX = (W - 1) * res / 2, halfY = (H - 1) * res / 2;
   const inside = (x, y) => Math.abs(x) <= halfX && Math.abs(y) <= halfY;
@@ -145,28 +179,14 @@ function makeStreamlines({ meta, z, canopy }, points) {
 
   function update(values, effect = null, byTurn = false, boost = 1) {
     material.uniforms.uBase.value = byTurn && effect ? 0.75 : 0.22; // Farben muessen durchgehend lesbar sein
-    const known = points.map((p, i) => {
-      const v = values[i];
-      if (!v) return null;
-      const a = v.dir * Math.PI / 180; // Richtung "aus" -> Vektor "nach"
-      return { x: p.x, y: p.y, u: -v.speed * Math.sin(a), v: -v.speed * Math.cos(a), speed: v.speed };
-    }).filter(Boolean);
-
-    const terrain = (x, y) => {
-      const e = effect.at(x, y);
+    const background = effect?.uniform ? () => effect.uniform : modelField(isWater, points, values);
+    const field = (x, y) => {
+      const wind = background(x, y);
+      if (!wind) return null;
+      const e = effect ? effect.at(x, y) : { factor: 1, turn: 0 };
       const shown = Math.max(-75, Math.min(75, e.turn * boost)); // Deckel, damit Linien nicht umkehren
-      const a = (effect.wind.dir + shown) * Math.PI / 180;
-      return { dx: -Math.sin(a), dy: -Math.cos(a), speed: effect.wind.speed * e.factor, turn: e.turn };
-    };
-
-    const field = effect ? terrain : (x, y) => {
-      let sum = 0, u = 0, v = 0, speed = 0;
-      for (const k of known) {
-        const w = Math.exp(-((x - k.x) ** 2 + (y - k.y) ** 2) / (2 * 900 ** 2)) + 1e-12;
-        sum += w; u += w * k.u; v += w * k.v; speed += w * k.speed;
-      }
-      const len = Math.hypot(u, v);
-      return len < 1e-9 ? null : { dx: u / len, dy: v / len, speed: speed / sum };
+      const rad = (wind.dir + shown) * Math.PI / 180;
+      return { dx: -Math.sin(rad), dy: -Math.cos(rad), speed: wind.speed * e.factor, turn: e.turn };
     };
 
     // Abstand zwischen den Linien: jede Rasterzelle gehoert hoechstens einer Linie
@@ -190,10 +210,10 @@ function makeStreamlines({ meta, z, canopy }, points) {
 
     const pos = [], tint = [], along = [], across = [], phase = [], index = [];
     let id = 0;
-    if (known.length || effect) {
+    {
       for (let sy = -halfY + 150; sy < halfY; sy += 330) {
         for (let sx = -halfX + 150; sx < halfX; sx += 330) {
-          if (!free(sx, sy, -1)) continue;
+          if (!free(sx, sy, -1) || !field(sx, sy)) continue;
           id++;
           taken.set(key(sx, sy), id);
           const back = trace(sx, sy, -1, id).reverse();
@@ -246,15 +266,62 @@ async function loadCfd() {
 }
 
 // Staerkefaktor und Dreher an einem Ort; Raster beginnt im Nordwesten
-function sampler(c, meta) {
+function sampler(c, meta, isWater = null) {
   const halfX = meta.width * meta.res / 2, halfY = meta.height * meta.res / 2;
   return (x, y) => {
     const col = Math.max(0, Math.min(c.cols - 1.001, (x + halfX) / c.res - 0.5));
     const row = Math.max(0, Math.min(c.rows - 1.001, (halfY - y) / c.res - 0.5));
     const i = Math.floor(col), j = Math.floor(row), a = col - i, b = row - j, k = j * c.cols + i;
-    const mix = (v) => (v[k] * (1 - a) + v[k + 1] * a) * (1 - b) + (v[k + c.cols] * (1 - a) + v[k + c.cols + 1] * a) * b;
+    const cells = [k, k + 1, k + c.cols, k + c.cols + 1];
+    const weights = [(1 - a) * (1 - b), a * (1 - b), (1 - a) * b, a * b];
+    if (c.water) { // nach Wasser/Land getrennte Werte nicht ueber die Kueste hinweg mischen
+      const kind = isWater(x, y);
+      cells.forEach((cell, n) => { if (c.water[cell] !== kind) weights[n] = 0; });
+    }
+    const total = weights.reduce((sum, w) => sum + w, 0);
+    if (total < 1e-6) return { factor: 1, turn: 0 };
+    const mix = (v) => cells.reduce((sum, cell, n) => sum + v[cell] * weights[n], 0) / total;
     return { factor: mix(c.factor), turn: mix(c.turn) };
   };
+}
+
+// Nur den Anteil der Gelaenderechnung behalten, der kleiner ist als das Modellraster: alles
+// Groessere kennt das Wettermodell schon. Dazu wird ein gleitendes (Gauss-)Mittel abgezogen,
+// getrennt fuer Wasser und Land.
+function smallScale(c, ctx, sigma) {
+  const { meta } = ctx, isWater = waterTest(ctx);
+  const halfX = meta.width * meta.res / 2, halfY = meta.height * meta.res / 2;
+  const n = c.cols * c.rows;
+  const water = Array.from({ length: n }, (_, k) =>
+    isWater(-halfX + (k % c.cols + 0.5) * c.res, halfY - (Math.floor(k / c.cols) + 0.5) * c.res));
+  const radius = Math.min(Math.ceil(2.5 * sigma / c.res), Math.max(c.cols, c.rows));
+  const kernel = Float64Array.from({ length: radius + 1 }, (_, i) => Math.exp(-((i * c.res) ** 2) / (2 * sigma ** 2)));
+  const pass = (src, along, across, step, lane) => {
+    const out = new Float64Array(n);
+    for (let j = 0; j < across; j++) {
+      for (let i = 0; i < along; i++) {
+        let sum = 0;
+        for (let k = Math.max(0, i - radius); k <= Math.min(along - 1, i + radius); k++) sum += src[j * lane + k * step] * kernel[Math.abs(k - i)];
+        out[j * lane + i * step] = sum;
+      }
+    }
+    return out;
+  };
+  const blur = (src) => pass(pass(src, c.cols, c.rows, 1, c.cols), c.rows, c.cols, c.cols, 1);
+
+  const factor = new Float32Array(n), turn = new Float32Array(n);
+  for (const kind of [true, false]) {
+    const mask = Float64Array.from(water, (w) => +(w === kind));
+    const weight = blur(mask);
+    const meanFactor = blur(Float64Array.from(c.factor, (v, k) => v * mask[k]));
+    const meanTurn = blur(Float64Array.from(c.turn, (v, k) => v * mask[k]));
+    for (let k = 0; k < n; k++) {
+      if (!mask[k]) continue;
+      factor[k] = c.factor[k] / Math.max(0.05, meanFactor[k] / weight[k]);
+      turn[k] = c.turn[k] - meanTurn[k] / weight[k];
+    }
+  }
+  return { ...c, factor, turn, water };
 }
 
 // Farbkarte auf dem Wasser, in Stufen, damit auch kleine Werte auffallen.
@@ -303,11 +370,11 @@ function makeColorMap({ meta, z }) {
     texture.needsUpdate = true;
   }
 
-  function legend(kind) {
+  function legend(kind, reference) {
     if (!kind) return '';
     const m = MAPS[kind], box = (c) => `<span class="sw" style="background:${c};margin:0"></span>`;
     const colors = [...[...m.neg].reverse(), NEUTRAL, ...m.pos];
-    return `<div>${colors.map(box).join('')}</div><small>${m.low} ← → ${m.high} · Stufen ab ${m.limits.join(' / ')}${m.unit}, grau darunter · ggü. dem Wind draußen</small>`;
+    return `<div>${colors.map(box).join('')}</div><small>${m.low} ← → ${m.high} · Stufen ab ${m.limits.join(' / ')}${m.unit}, grau darunter · ${reference}</small>`;
   }
   return { mesh, update, legend };
 }
@@ -345,7 +412,11 @@ export async function initWind(ctx) {
   const offshore = points.map((p, i) => ({ i, d: p.sea ? Math.min(...landPoints.map((q) => Math.hypot(p.x - q.x, p.y - q.y))) : -1 }))
     .filter((o) => o.d >= 0).sort((a, b) => b.d - a.d).slice(0, 4).map((o) => o.i);
 
-  // Liefert den Anstroemwind und die darauf bezogene Gelaendewirkung, sonst null samt Begruendung
+  const cache = new Map();
+  const isWater = waterTest(ctx);
+
+  // Liefert die Gelaendewirkung samt Beschreibung, sonst null samt Begruendung.
+  // Testfall: einheitlicher Wind, volle Wirkung. Vorhersage: raeumliches Modellfeld, nur Feinstruktur.
   function terrainEffect() {
     if (mode === 'raw' || !cases.length) return { effect: null, note: '' };
     const wind = mode.startsWith('test:') ? { speed: 10, dir: +mode.slice(5) } : average(offshore.map((i) => data[model][i][t]));
@@ -354,19 +425,36 @@ export async function initWind(ctx) {
     if (angleDiff(best.dir, wind.dir) > 22.5) {
       return { effect: null, note: `Für Wind aus ${dirText(wind.dir)} ist noch nichts gerechnet (vorhanden: ${cases.map((c) => dirText(c.dir)).join(', ')}). Gezeigt wird die reine Vorhersage.` };
     }
+    const test = mode.startsWith('test:');
+    const unrest = best.unrest ? ` Rechenschwankung: ${best.unrest.dreher.toFixed(1)}°, ${(best.unrest.staerke * 100).toFixed(1)} % – kleinere Unterschiede sind nicht aussagekräftig.` : '';
+    if (!test) {
+      const km = MODELS[model].km, key = `${best.dir}/${km}`;
+      if (!cache.has(key)) cache.set(key, sampler(smallScale(best, ctx, km * 1000), ctx.meta, isWater));
+      return {
+        effect: { uniform: null, at: cache.get(key), reference: `ggü. der Umgebung (ca. ${String(km).replace('.', ',')} km)` },
+        note: `Räumlicher Modellwind plus Gelände-Feinheiten unter ca. ${String(km).replace('.', ',')} km. Gerechneter Fall ${dirText(best.dir)} (draußen ${dirText(wind.dir)}, Netz ${best.raster} m).${unrest}`,
+      };
+    }
     const sample = sampler(best, ctx.meta);
     const ref = offshore.map((i) => sample(points[i].x, points[i].y));
-    const refFactor = ref.reduce((s, r) => s + r.factor, 0) / ref.length;
-    const refTurn = ref.reduce((s, r) => s + r.turn, 0) / ref.length;
+    const refFactor = ref.reduce((sum, r) => sum + r.factor, 0) / ref.length;
+    const refTurn = ref.reduce((sum, r) => sum + r.turn, 0) / ref.length;
     const at = (x, y) => { const e = sample(x, y); return { factor: e.factor / refFactor, turn: e.turn - refTurn }; };
-    return { effect: { wind, at }, note: `Draußen ${wind.speed.toFixed(0)} kn aus ${dirText(wind.dir)}, gerechneter Fall ${dirText(best.dir)} (Netz ${best.raster} m).${best.unrest ? ` Rechenschwankung: ${best.unrest.dreher.toFixed(1)}°, ${(best.unrest.staerke * 100).toFixed(1)} % – kleinere Unterschiede sind nicht aussagekräftig.` : ''}` };
+    return {
+      effect: { uniform: wind, at, reference: 'ggü. dem Wind draußen' },
+      note: `Test: draußen ${wind.speed.toFixed(0)} kn aus ${dirText(wind.dir)}, volle Geländewirkung (Netz ${best.raster} m).${unrest}`,
+    };
   }
 
   function drawLocal(effect) {
     if (!effect || !clicked) { $('wLocal').textContent = effect ? 'Ins Modell klicken zeigt die Wirkung an diesem Ort.' : ''; return; }
+    const wind = effect.uniform ?? modelField(isWater, points, data[model].map((p) => p[t]))(clicked.x, clicked.y);
+    if (!wind) { $('wLocal').textContent = ''; return; }
     const e = effect.at(clicked.x, clicked.y);
     const side = Math.abs(e.turn) < 0.5 ? '' : e.turn > 0 ? ' nach rechts' : ' nach links';
-    $('wLocal').innerHTML = `Am Klickpunkt: <b>${(effect.wind.speed * e.factor).toFixed(1)} kn</b> (${Math.round((e.factor - 1) * 100)} % ggü. draußen), Dreher <b>${Math.abs(e.turn).toFixed(0)}°</b>${side}`;
+    const percent = Math.round((e.factor - 1) * 100);
+    $('wLocal').innerHTML = `Am Klickpunkt: <b>${(wind.speed * e.factor).toFixed(1)} kn aus ${dirText((wind.dir + e.turn + 360) % 360)}</b>`
+      + `<br><small>${effect.uniform ? 'Anströmung' : 'Modell hier'} ${wind.speed.toFixed(1)} kn aus ${dirText(wind.dir)} · Gelände ${percent > 0 ? '+' : ''}${percent} %, Dreher ${Math.abs(e.turn).toFixed(0)}°${side}</small>`;
   }
   const valueAt = (m, hour) => selected == null ? average(data[m].filter((_, i) => points[i].sea).map((p) => p[hour])) : data[m][selected][hour];
   const lastHour = (m) => data[m][0].reduce((last, v, i) => (v ? i : last), -1);
@@ -384,7 +472,7 @@ export async function initWind(ctx) {
       ? 'Linien: <span style="color:#d95926">■</span> dreht links · □ unter 1° · <span style="color:#199e70">■</span> dreht rechts (dunkler = stärker)'
       : speedScale();
     $('wBoostNote').textContent = boost > 1 && effect ? `⚠ Linienform zeigt Dreher ${boost}-fach überzeichnet. Zahlen und Farben sind echt.` : '';
-    $('wMapLegend').innerHTML = effect ? colorMap.legend(mapKind) : '';
+    $('wMapLegend').innerHTML = effect ? colorMap.legend(mapKind, effect.reference) : '';
     const wanted = `${mode}/${mapKind}/${byTurn}/${boost}/${model}/${t}/${times[0]}`;
     if (wanted === drawn) return;
     drawn = wanted;
