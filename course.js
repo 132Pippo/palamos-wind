@@ -6,6 +6,7 @@ const NM = 1852;
 const OFFSET = 0.05 * NM;           // Start unter dem Leetor, Ziel ueber Tonne 1
 const R2 = Math.SQRT2;
 const FINISH_WIDTH = 60;
+const TACK = 45;                    // halber Wendewinkel (Wendewinkel 90 Grad)
 const $ = (id) => document.getElementById(id);
 const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 const norm = (d) => ((d % 360) + 360) % 360;
@@ -71,21 +72,11 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   let ref = null, course = null, active = false, placed = false;
 
   // ---------------------------------------------------------------- Wind
-  // Liefert eine Funktion (x, y) -> { speed (kn), dir (woher) } und eine Beschreibung
+  // Der Wind der Bahn ist immer der Wind der Karte (Vorhersage, mit Gelaende oder Testfall)
   function windSource() {
     const wind = getWind();
-    if ($('rSource').value === 'own') {
-      const speed = Math.max(1, +$('rSpeed').value || 10), dir = norm(+$('rDir').value || 0);
-      const shape = wind?.terrain(dir);                  // Gelaendewirkung fuer diese Richtung, falls gerechnet
-      if (!shape) return { at: () => ({ speed, dir }), label: 'eigene Messung (überall gleich)', terrain: false };
-      const base = shape(ref.x, ref.y);
-      return {
-        at: (x, y) => { const e = shape(x, y); return { speed: speed * e.factor / base.factor, dir: norm(dir + e.turn - base.turn) }; },
-        label: 'eigene Messung am Bezugspunkt, Geländewirkung ringsum', terrain: true,
-      };
-    }
     if (!wind?.ready()) return null;
-    return { at: (x, y) => wind.at(x, y), label: `Vorhersage ${wind.label()}`, terrain: wind.hasTerrain() };
+    return { at: (x, y) => wind.at(x, y), label: wind.label() };
   }
   const average = (list) => {
     const ok = list.filter(Boolean);
@@ -107,7 +98,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     for (let pass = 0; pass < 2; pass++) {
       band = bandFor(cls.bands, wind.speed);
       length = beatLength(band, beats, target) * NM;
-      axis = $('rAxisAuto').checked ? wind.dir : norm(+$('rAxis').value || wind.dir);
+      axis = $('rAxisAuto').checked || $('rAxis').value === '' ? wind.dir : norm(+$('rAxis').value);
       wind = average([0.1, 0.35, 0.6, 0.85].map((f) => source.at(...Object.values(move(ref, axis, f * length))))) ?? wind;
     }
     if ($('rAxisAuto').checked) { axis = Math.round(wind.dir); $('rAxis').value = axis; }
@@ -125,11 +116,61 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     };
   }
 
+  // ---------------------------------------------------------------- Leylines
+  // Spur eines Bootes am Wind: side -1 = Steuerbordbug, +1 = Backbordbug. Jeder Schritt nimmt Wind und
+  // Stroemung am jeweiligen Ort. sense -1 rechnet von der Tonne zurueck.
+  function track(c, from, side, sense) {
+    const points = [from], step = c.length / 40;
+    const current = getCurrent();
+    let p = from;
+    for (let i = 0; i < 70; i++) {
+      const wind = c.source.at(p.x, p.y) ?? c.wind;
+      const heading = (wind.dir + side * TACK) * Math.PI / 180;
+      const speed = NM / speedsAt(c.cls.bands, wind.speed).beat / Math.cos(TACK * Math.PI / 180);  // m/min durchs Wasser
+      const flow = current?.at(p.x, p.y);
+      const vx = speed * Math.sin(heading) + (flow ? flow.speed * Math.sin(flow.dir * Math.PI / 180) : 0);
+      const vy = speed * Math.cos(heading) + (flow ? flow.speed * Math.cos(flow.dir * Math.PI / 180) : 0);
+      const scale = sense * step / Math.max(1, Math.hypot(vx, vy));
+      p = { x: p.x + vx * scale, y: p.y + vy * scale };
+      points.push(p);
+    }
+    return points;
+  }
+  // erster Schnittpunkt zweier Linienzuege, beide dort abgeschnitten
+  function meet(a, b) {
+    for (let i = 1; i < a.length; i++) {
+      for (let j = 1; j < b.length; j++) {
+        const p = a[i - 1], r = { x: a[i].x - p.x, y: a[i].y - p.y }, q = b[j - 1], s = { x: b[j].x - q.x, y: b[j].y - q.y };
+        const d = r.x * s.y - r.y * s.x;
+        if (!d) continue;
+        const t = ((q.x - p.x) * s.y - (q.y - p.y) * s.x) / d, u = ((q.x - p.x) * r.y - (q.y - p.y) * r.x) / d;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        const corner = { x: p.x + t * r.x, y: p.y + t * r.y };
+        return { corner, lower: [...a.slice(0, i), corner], upper: [...b.slice(0, j), corner] };
+      }
+    }
+    return null;
+  }
+  function playingField(c) {
+    const gates = [c.gateS, c.gateP];                    // gateS liegt links (Blick nach Luv), gateP rechts
+    const left = meet(track(c, gates[0], -1, 1), track(c, c.mark1, 1, -1));
+    const right = meet(track(c, gates[1], 1, 1), track(c, c.mark1, -1, -1));
+    if (!left || !right) return null;
+    const offset = (p) => (p.x - c.ref.x) * Math.cos(c.axis * Math.PI / 180) - (p.y - c.ref.y) * Math.sin(c.axis * Math.PI / 180);
+    const dry = (side) => [...side.lower, ...side.upper].some((p) => !isWater(p.x, p.y));
+    return {
+      left, right,
+      width: { left: Math.max(0, -offset(left.corner)), right: Math.max(0, offset(right.corner)) },
+      land: { left: dry(left), right: dry(right) },
+    };
+  }
+
   // ---------------------------------------------------------------- Zeichnen
   const group = new THREE.Group();
   group.visible = false;
   scene.add(group);
   const flat = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity, side: THREE.DoubleSide });
+  const yellow = flat('#ffd60a'), area = flat('#ffd60a', 0.13);
   const dark = flat('#101820', 0.9), white = flat('#ffffff'), orange = flat('#ff9f1c'), red = flat('#e63946'), green = flat('#2a9d8f');
   function ribbon(a, b, width, material, order) {
     const len = Math.hypot(b.x - a.x, b.y - a.y);
@@ -138,6 +179,18 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     mesh.rotation.z = Math.atan2(b.y - a.y, b.x - a.x);
     mesh.renderOrder = order;
     group.add(mesh);
+  }
+  function drawField(field) {
+    if (!field) return;
+    const { left, right } = field;
+    const outline = [...left.lower, ...[...left.upper].reverse(), ...right.upper, ...[...right.lower].reverse()];
+    const fill = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(outline.map((p) => new THREE.Vector2(p.x, p.y)))), area);
+    fill.position.z = 23;
+    fill.renderOrder = 15;
+    group.add(fill);
+    for (const line of [left.lower, left.upper, right.lower, right.upper]) {
+      for (let i = 1; i < line.length; i++) { ribbon(line[i - 1], line[i], 16, dark, 16); ribbon(line[i - 1], line[i], 8, yellow, 17); }
+    }
   }
   // side: Himmelsrichtung, in die das Schild vom Punkt weggerueckt wird
   function dot(p, material, radius, text, side = 0) {
@@ -171,6 +224,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     }
     if (!course) return;
     const c = course;
+    c.field = $('rLay').checked ? playingField(c) : null;
+    drawField(c.field);
     const path = [[c.start, c.mark1], [c.mark1, c.mark2], [c.mark2, c.ref]];
     for (const [a, b] of path) { ribbon(a, b, 22, dark, 18); ribbon(a, b, 10, white, 19); }
     ribbon(c.pin, c.boat, 22, dark, 18); ribbon(c.pin, c.boat, 10, green, 19);
@@ -212,7 +267,10 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       const flow = currentAlong(points, dir);
       const water = 1852 / speedsAt(c.cls.bands, wind.speed)[type];     // m/min durchs Wasser (Kreuz: Luvgewinn)
       const ground = Math.max(5, water + (flow?.along ?? 0));
-      return { code, from, to, type, dist, dir, wind, flow, minutes: dist / ground, still: dist / water };
+      // Auf Kreuz und Vorwind zaehlt bei schiefem Schenkel nur der Weg gegen bzw. mit dem Wind
+      const off = type === 'beat' ? diff(dir, wind.dir) : type === 'run' ? diff(dir, wind.dir + 180) : 0;
+      const gain = dist * Math.cos(Math.min(TACK, Math.abs(off)) * Math.PI / 180);
+      return { code, from, to, type, dist, dir, wind, flow, minutes: gain / ground, still: gain / water };
     });
   }
 
@@ -245,22 +303,53 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   }
 
   function report() {
-    if (!course) { $('rResult').innerHTML = '<p>Für diesen Zeitpunkt gibt es keine Winddaten. Wähle „eigene Messung“.</p>'; return; }
+    if (!course) {
+      $('rShort').innerHTML = `<p>${getWind() ? 'Für diesen Zeitpunkt gibt es keine Winddaten.' : 'Die Wetterdaten werden noch geladen …'} </p>`;
+      $('rResult').innerHTML = '';
+      return;
+    }
     const c = course, list = legs(), total = list.reduce((s, l) => s + l.minutes, 0), still = list.reduce((s, l) => s + l.still, 0);
     const low = c.target * (1 - c.cls.tolerance), high = c.target * (1 + c.cls.tolerance);
     const hasFlow = list.some((l) => l.flow);
-    const out = [];
-    out.push(`<p><b>Kreuzlänge ${metres(c.length)}</b> (${num(c.length / NM, 2)} sm)<br>Wind im Bahngebiet ${num(c.wind.speed)} kn aus ${deg(c.wind.dir)} · Tabelle ${c.band.label}<br><small>${c.source.label}</small></p>`);
-    if (c.wind.speed < 5) out.push('<p class="warn">Unter 5 kn: außerhalb der Tabelle, die Zeiten sind nicht verlässlich.</p>');
-    const w = warnings();
-    if (w.length) out.push(`<div class="warn">${w.join('<br>')}</div>`);
-    out.push(`<p>Erwartete Zeit <b>${num(total, 0)} min</b> bei Sollzeit ${c.target} min (Rahmen ${num(low, 0)}–${num(high, 0)}) ${total >= low && total <= high ? '✔' : '✖'}`
-      + (hasFlow ? `<br><small>davon durch Strömung ${signed(total - still, 1)} min</small>` : '') + '</p>');
-
     // Startlinie
     const lineWind = average(samples(c.pin, c.boat).map((p) => c.source.at(p.x, p.y))) ?? c.wind;
     const bias = diff(lineWind.dir, c.axis);
-    out.push(`<p><b>Startlinie</b> ${c.line} m: ${Math.abs(bias) < 2 ? 'etwa ausgeglichen' : `<b>${bias > 0 ? 'Startschiff' : 'Pin'}</b> bevorzugt (${num(Math.abs(bias), 0)}°, ca. ${Math.round(c.line * Math.sin(Math.abs(bias) * Math.PI / 180))} m)`}</p>`);
+    const favoured = bias > 0 ? 'Startschiff' : 'Pin';
+
+    // Schraeglage: + = Tonne 1 rechts vom Wind, dann ist der Schlag auf Backbordbug laenger
+    const skew = diff(c.axis, c.wind.dir);
+    const port = Math.abs(skew) < TACK ? Math.sin((TACK + skew) * Math.PI / 180) : +(skew > 0);
+    const share = Math.abs(skew) < TACK ? port / (port + Math.sin((TACK - skew) * Math.PI / 180)) : port;
+    const lies = Math.abs(skew) < 3 ? 'auf dem Wind' : `${num(Math.abs(skew), 0)}° ${skew > 0 ? 'rechts' : 'links'} vom Wind`;
+    const tacks = `${num(100 * Math.max(share, 1 - share), 0)} % ${share >= 0.5 ? 'Backbordbug' : 'Steuerbordbug'}`;
+    $('rAlign').setAttribute('aria-pressed', String($('rAxisAuto').checked));
+    $('rAlign').textContent = $('rAxisAuto').checked ? '✔ Liegt auf dem Wind und dreht mit' : 'Auf den Wind ausrichten';
+    $('rWind').textContent = `${num(c.wind.speed)} kn aus ${deg(c.wind.dir)} im Bahngebiet · ${c.source.label}`
+      + (hasFlow ? ` · ${getCurrent().label()}` : '');
+
+    // ---- Kurzfassung: das Wichtigste auf einen Blick
+    const ok = total >= low && total <= high;
+    const w = warnings();
+    if (c.field) {
+      const ashore = ['left', 'right'].filter((k) => c.field.land[k]).map((k) => (k === 'left' ? 'links' : 'rechts'));
+      if (ashore.length) w.push(`Spielfeld reicht ${ashore.join(' und ')} an Land.`);
+    }
+    if (c.wind.speed < 5) w.push('Unter 5 kn: außerhalb der Tabelle, Zeiten nicht verlässlich.');
+    if (Math.abs(skew) >= TACK) w.push('<b>Keine Kreuz mehr:</b> Tonne 1 lässt sich in einem Schlag anliegen.');
+    $('rShort').innerHTML = `<div><span class="big">${metres(c.length)}</span> Kreuz</div>`
+      + `<div class="facts">${w.length ? `<span class="bad">⚠ ${w.length}</span>` : ''}<span class="${ok ? '' : 'bad'}">Zeit <b>${num(total, 0)}</b> / ${c.target} min ${ok ? '✔' : '✖'}</span>`
+      + `<span>Start: <b>${Math.abs(bias) < 2 ? 'ausgeglichen' : `${favoured} +${num(Math.abs(bias), 0)}°`}</b></span>`
+      + `<span>Kurs ${deg(c.axis)}: <b>${lies}</b></span>`
+      + (Math.abs(skew) >= 3 ? `<span>Kreuz: ${tacks}</span>` : '')
+      + `<span>Wind ${num(c.wind.speed)} kn aus ${deg(c.wind.dir)}</span></div>`
+      + (w.length ? `<div class="warn">${w.join('<br>')}</div>` : '');
+
+    // ---- Details
+    const out = [];
+    out.push(`<p>Kreuz ${num(c.length / NM, 2)} sm · Tabelle ${c.band.label}<br><small>${c.source.label}</small></p>`);
+    out.push(`<p>Zeitrahmen ${num(low, 0)}–${num(high, 0)} min`
+      + (hasFlow ? ` · durch Strömung ${signed(total - still, 1)} min` : '') + '</p>');
+    out.push(`<p><b>Startlinie</b> ${c.line} m (Faustregel): ${Math.abs(bias) < 2 ? 'etwa ausgeglichen' : `<b>${favoured}</b> bevorzugt, ca. ${Math.round(c.line * Math.sin(Math.abs(bias) * Math.PI / 180))} m`}</p>`);
 
     // Seiten der Kreuz
     const { left, right } = sides();
@@ -277,6 +366,16 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
         + `<p>${notes.length ? notes.join('; ') : 'Kein nennenswerter Unterschied.'}</p>`);
     }
 
+    // Spielfeld zwischen den Leylines
+    if (c.field) {
+      const { width } = c.field, more = width.right - width.left;
+      out.push(`<p><b>Spielfeld</b> (gelb, zwischen den Leylines)<br>links ${metres(width.left)}, rechts ${metres(width.right)} neben der Bahnachse`
+        + `<br>${Math.abs(more) < 0.08 * (width.left + width.right) / 2 ? 'etwa symmetrisch' : `${more > 0 ? 'rechts' : 'links'} ist mehr Platz (${metres(Math.abs(more))})`}</p>`);
+      out.push(`<p><small>Wendewinkel ${2 * TACK}°, Wind${hasFlow ? ' und Strom' : ''} an jeder Stelle der Linie. Ohne Abdeckung durch andere Boote und ohne pendelnden Wind.</small></p>`);
+    } else if ($('rLay').checked) {
+      out.push('<p class="warn">Leylines nicht darstellbar: Wind oder Strom lassen die Linien nicht zusammenlaufen.</p>');
+    }
+
     // Schenkel
     const names = { S1: 'Start–1', 12: '1–2', 23: '2–3', 31: '3–1', 13: '1–3', '3F': '3–Ziel' };
     const types = { beat: 'Kreuz', run: 'Vorwind', reach: 'Raum' };
@@ -287,7 +386,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     if (hasFlow) out.push('<p><small>Strom in m/min entlang des Schenkels: + schiebt, − bremst (auf der Kreuz gegenüber Luv).</small></p>');
 
     const marks = [['1', c.mark1], ['2', c.mark2], ['3s', c.gateS], ['3p', c.gateP], ['Pin', c.pin], ['Startschiff', c.boat], ['Ziel', c.finish]];
-    out.push(`<details><summary>Positionen zum Auslegen (GPS)</summary><table>${marks.map(([name, p]) => { const [lon, lat] = lonLat(p.x, p.y); return `<tr><td>${name}</td><td>${lat.toFixed(5)}° N</td><td>${lon.toFixed(5)}° O</td></tr>`; }).join('')}</table></details>`);
+    const gpsOpen = $('rResult').querySelector('details')?.open;
+    out.push(`<details${gpsOpen ? ' open' : ''}><summary>Positionen zum Auslegen (GPS)</summary><table>${marks.map(([name, p]) => { const [lon, lat] = lonLat(p.x, p.y); return `<tr><td>${name}</td><td>${lat.toFixed(5)}° N</td><td>${lon.toFixed(5)}° O</td></tr>`; }).join('')}</table></details>`);
     out.push(`<p><small>${ORDER[c.beats]}. Bahnlänge aus der Sollzeitentabelle. ${hasFlow ? 'Wind und Strömung kommen' : 'Der Wind kommt'} aus Modellen und ${hasFlow ? 'sind' : 'ist'} ungeprüft.</small></p>`);
     $('rResult').innerHTML = out.join('');
   }
@@ -315,16 +415,22 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     return true;
   }
 
-  // Draufsicht auf die Bahn
+  // Draufsicht auf die Bahn, passend zum sichtbaren Teil der Karte (siehe fitView in app.js)
   function show() {
     const mid = move(course.ref, course.axis, course.length / 2);
-    const d = (course.length + 2 * OFFSET) * 2.4 / Math.min(1, camera.aspect);
+    const view = camera.view?.enabled ? camera.view : { offsetX: 0, offsetY: 0 };
+    const free = Math.max(200, Math.min(innerWidth + 2 * view.offsetX, innerHeight - 2 * view.offsetY));
+    const perUnit = 2 * Math.tan(camera.fov * Math.PI / 360);          // sichtbare Hoehe je Abstand
+    const d = (innerWidth <= 700 ? 1.6 : 1.35) * (course.length + 2 * OFFSET) * innerHeight / (perUnit * free);
     controls.target.set(mid.x, mid.y, 0);
     camera.position.set(mid.x, mid.y - 1, d);
     controls.update();
   }
 
   function update() {
+    // Auswahl "Wind" ist dieselbe wie die Ansicht im Wind-Menue
+    if ($('rMode').options.length !== $('wMode').options.length) $('rMode').innerHTML = $('wMode').innerHTML;
+    $('rMode').value = $('wMode').value;
     if (!active) return;
     course = layout();
     draw();
@@ -345,7 +451,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   };
   let grab = null, queued = false;
   dom.addEventListener('pointerdown', (e) => {
-    if (!active || !course || e.button !== 0 || e.shiftKey) return;
+    if (!active || !course || moving || e.button !== 0 || e.shiftKey) return;
     const handles = [course.ref, course.mark1, course.mark2, course.start, course.finish, course.pin, course.boat];
     const near = handles.some((p) => { const [x, y] = screen(p); return Math.hypot(x - e.clientX, y - e.clientY) < (e.pointerType === 'touch' ? 34 : 18); });
     if (!near) return;
@@ -372,21 +478,79 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   addEventListener('pointerup', release);
   addEventListener('pointercancel', release);
 
+  // ---------------------------------------------------------------- Versetzen: Karte unter der Bahn schieben
+  let moving = null;
+  function startMoving() {
+    if (!course) return;
+    show();
+    moving = { left: controls.mouseButtons.LEFT, one: controls.touches.ONE, rotate: controls.enableRotate };
+    controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+    controls.touches.ONE = THREE.TOUCH.PAN;
+    controls.enableRotate = false;
+    $('moveBar').hidden = false;
+    $('dock').classList.remove('s-half', 's-full');
+    $('dock').classList.add('s-peek');
+    // erst nach dem Einklappen ausrichten, dann liegt die Bahn genau in der sichtbaren Mitte
+    setTimeout(() => { if (moving) show(); }, 60);
+  }
+  function stopMoving() {
+    if (!moving) return;
+    controls.mouseButtons.LEFT = moving.left;
+    controls.touches.ONE = moving.one;
+    controls.enableRotate = moving.rotate;
+    moving = null;
+    $('moveBar').hidden = true;
+    update();
+  }
+  controls.addEventListener('change', () => {
+    if (!moving || !course) return;
+    const mid = move(ref, course.axis, course.length / 2);
+    const next = { x: controls.target.x - (mid.x - ref.x), y: controls.target.y - (mid.y - ref.y) };
+    if (Math.hypot(next.x - ref.x, next.y - ref.y) < 0.5) return;
+    ref = next;
+    if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; update(); }); }
+  });
+  $('rMove').onclick = startMoving;
+  $('moveDone').onclick = stopMoving;
+
   // ---------------------------------------------------------------- Bedienung
+  // grosse Tasten bedienen die (unsichtbaren) Auswahlfelder
+  const syncButtons = () => {
+    for (const seg of document.querySelectorAll('.seg[data-for]')) {
+      for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.v === $(seg.dataset.for).value));
+    }
+  };
+  for (const seg of document.querySelectorAll('.seg[data-for]')) {
+    for (const b of seg.children) {
+      b.onclick = () => { const input = $(seg.dataset.for); input.value = b.dataset.v; input.dispatchEvent(new Event('change')); };
+    }
+  }
+  for (const b of document.querySelectorAll('[data-step]')) {
+    b.onclick = () => {
+      const input = $(b.dataset.step);
+      let value = (+input.value || 0) + +b.dataset.by;
+      value = input.id === 'rAxis' ? norm(value) : Math.max(+input.min, Math.min(+input.max, value));
+      input.value = value;
+      input.dispatchEvent(new Event('change'));
+    };
+  }
   $('rClass').innerHTML = Object.entries(classes).map(([id, c]) => `<option value="${id}">${c.name}</option>`).join('');
   $('rTarget').value = classes[$('rClass').value].target_min;
-  for (const id of ['rClass', 'rBeats', 'rTarget', 'rSource', 'rSpeed', 'rDir', 'rBoats', 'rLine', 'rAxisAuto', 'rAxis']) {
+  for (const id of ['rClass', 'rBeats', 'rTarget', 'rBoats', 'rLine', 'rAxisAuto', 'rAxis', 'rLay']) {
     $(id).addEventListener('change', () => {
-      $('rOwn').hidden = $('rSource').value !== 'own';
-      $('rAxis').disabled = $('rAxisAuto').checked;
+      if (id === 'rAxis') $('rAxisAuto').checked = false;      // von Hand gedreht: Bahn bleibt so liegen
+      syncButtons();
       update();
     });
   }
+  syncButtons();
+  $('rAlign').onclick = () => { $('rAxisAuto').checked = true; update(); };
+  $('rMode').onchange = (e) => { $('wMode').value = e.target.value; $('wMode').dispatchEvent(new Event('change')); };
   $('rShow').onchange = async (e) => {
     active = e.target.checked;
     group.visible = active;
     $('rPanel').hidden = !active;
-    if (!active) return;
+    if (!active) { stopMoving(); return; }
     ref ??= openWater();
     update();
     if (placed) show();
@@ -399,5 +563,5 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     if (hit) { ref = { x: hit.x, y: hit.y }; update(); }
   };
 
-  return { update, isDragging: () => !!grab };
+  return { update, stopMoving };
 }

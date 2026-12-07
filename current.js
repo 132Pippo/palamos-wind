@@ -1,7 +1,9 @@
-// Stroemung: Messung des ICATMAR-Kuestenradars draussen, Rechnung (scripts/06_current.py) in der Bucht
+// Stroemung draussen: Messung des ICATMAR-Kuestenradars oder Prognose des ICATMAR-Meeresmodells,
+// in der Bucht die eigene Rechnung (scripts/06_current.py)
 import * as THREE from 'three';
 
-const RADAR = 'https://erddap.icatmar.cat/erddap/griddap/HF_radar_L3B_recent.json';
+const ERDDAP = 'https://erddap.icatmar.cat/erddap/griddap/';
+const RADAR_FRESH = 4 * 3600000;    // so lange gilt in "nach Zeitregler" noch die letzte Messung
 const BOX = { lat: [41.77, 41.92], lon: [3.19, 3.30], near: 3.26 }; // Zellen bis "near" treiben die Bucht an
 const KN = 1.94384;                 // m/s -> kn (intern wird in Knoten gerechnet)
 const MPM = 1852 / 60;              // kn -> Meter pro Minute (Anzeige)
@@ -36,14 +38,14 @@ function color(knots) {
 }
 
 // Der Radarserver erlaubt fremden Webseiten nur den Abruf als Skript (JSONP)
-function jsonp(query) {
+function jsonp(dataset, query) {
   return new Promise((resolve, reject) => {
-    const name = `radar_${Date.now()}`, script = document.createElement('script');
+    const name = `icatmar_${Date.now()}_${Math.floor(Math.random() * 1e6)}`, script = document.createElement('script');
     const done = () => { delete window[name]; script.remove(); clearTimeout(timer); };
     const timer = setTimeout(() => { done(); reject(new Error('Radarserver antwortet nicht')); }, 40000);
     window[name] = (data) => { done(); resolve(data); };
     script.onerror = () => { done(); reject(new Error('Radarserver nicht erreichbar')); };
-    script.src = `${RADAR}?${query.replaceAll('[', '%5B').replaceAll(']', '%5D')}&.jsonp=${name}`;
+    script.src = `${ERDDAP}${dataset}.json?${query.replaceAll('[', '%5B').replaceAll(']', '%5D')}&.jsonp=${name}`;
     document.head.appendChild(script);
   });
 }
@@ -51,7 +53,7 @@ function jsonp(query) {
 // Letzte 24 Stunden: je Stunde die Zellen und daraus der mittlere Antrieb
 async function loadRadar() {
   const range = `[(last-86400):1:(last)][(0.0)][(${BOX.lat[0]}):1:(${BOX.lat[1]})][(${BOX.lon[0]}):1:(${BOX.lon[1]})]`;
-  const { table } = await jsonp(['u', 'v', 'qcflag'].map((v) => v + range).join(','));
+  const { table } = await jsonp('HF_radar_L3B_recent', ['u', 'v', 'qcflag'].map((v) => v + range).join(','));
   const hours = new Map();
   for (const [time, , lat, lon, u, v, qc] of table.rows) {
     if (u == null || v == null || qc !== 1) continue;
@@ -64,6 +66,22 @@ async function loadRadar() {
     const u = near.reduce((s, c) => s + c.u, 0) / near.length, v = near.reduce((s, c) => s + c.v, 0) / near.length;
     return { time: new Date(time), cells, speed: Math.hypot(u, v), dir: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360 };
   }).filter(Boolean);
+}
+
+// Prognose des Meeresmodells (ca. 1,3 km, stuendlich), gemittelt ueber dieselbe Zone wie das Radar
+async function loadForecast() {
+  const range = `[0:1:last][(0.0)][(${BOX.lat[0]}):1:(${BOX.lat[1]})][(${BOX.lon[0]}):1:(${BOX.near})]`;
+  const { table } = await jsonp('sea_surface_forecast', ['UO', 'VO'].map((v) => v + range).join(','));
+  const hours = new Map();
+  for (const [time, , , , u, v] of table.rows) {
+    if (u == null || v == null) continue;
+    if (!hours.has(time)) hours.set(time, []);
+    hours.get(time).push([u * KN, v * KN]);
+  }
+  return [...hours].sort().map(([time, cells]) => {
+    const u = cells.reduce((s, c) => s + c[0], 0) / cells.length, v = cells.reduce((s, c) => s + c[1], 0) / cells.length;
+    return { time: new Date(time), speed: Math.hypot(u, v), dir: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360, cells: null };
+  });
 }
 
 export async function initCurrent({ world, meta, z, site }) {
@@ -346,7 +364,9 @@ export async function initCurrent({ world, meta, z, site }) {
 
   // ---------------------------------------------------------------- Ablauf
   let history = [], drive = null, current = null, clicked = null;
-  $('cSource').innerHTML = '<option value="radar">letzte Radarmessung</option>'
+  let forecast = [], when = null, shown = '', run = 0;
+  $('cSource').innerHTML = '<option value="auto">nach Zeitregler (Radar, später Prognose)</option>'
+    + '<option value="radar">letzte Radarmessung</option><option value="forecast">Prognose zum Zeitregler</option>'
     + [0, 45, 90, 135, 180, 225, 270, 315].map((d) => `<option value="${d}">Annahme: 15 m/min nach ${COMPASS[d / 22.5]}</option>`).join('');
 
   function radarField(x, y) {
@@ -393,29 +413,71 @@ export async function initCurrent({ world, meta, z, site }) {
       + '<small>Die Zahlen stammen aus der Rechnung. Welches Hindernis genannt wird, leite ich aus der Lage ab.</small></div>';
   }
 
-  async function update() {
-    const source = $('cSource').value, latest = history.at(-1);
-    if (source === 'radar' && !latest) {
-      $('cTime').textContent = 'Keine Radarmessung';
-      $('radarBadge').textContent = 'Keine Radarmessung verfügbar';
-      $('cValue').textContent = 'Wähle unten eine Annahme, um das Muster zu sehen.';
-      drive = null; current = null; lines.visible = map.visible = false;
-      return;
+  const forecastAt = (time) => forecast.find((f) => Math.abs(f.time - time) <= 1800000) ?? null;
+  // Welcher Wert treibt die Bucht an? Haengt von der Auswahl und vom Zeitregler ab.
+  function choose() {
+    const source = $('cSource').value, latest = history.at(-1) ?? null, time = when ?? Date.now();
+    if (source === 'radar') return { kind: 'radar', value: latest };
+    if (source === 'forecast') return { kind: 'forecast', value: forecastAt(time), time };
+    if (source === 'auto') {
+      if (latest && time - latest.time <= RADAR_FRESH) return { kind: 'radar', value: latest };
+      const f = forecastAt(time);
+      if (f) return { kind: 'forecast', value: f, time };
+      return { kind: 'radar', value: latest ?? null, missing: true, time };
     }
-    drive = source === 'radar' ? latest : { speed: 15 / MPM, dir: +source, cells: null };
-    current = await pattern(drive.dir);
-    if (source === 'radar') {
-      const age = (Date.now() - latest.time) / 3600000;
-      const when = `${clock.format(latest.time)} Uhr`;
-      $('cTime').textContent = `Gemessen: ${when} (vor ${age.toFixed(0)} h, Ortszeit)`;
-      $('radarBadge').innerHTML = `Radarmessung <b>${when}</b> (vor ${age.toFixed(0)} h): ${speed(latest.speed)} nach ${toward(latest.dir)}`;
-      $('cValue').innerHTML = `Draußen: <b>${speed(latest.speed)} nach ${toward(latest.dir)}</b>`
-        + (latest.speed < 0.2 ? '<br><small>Sehr schwach: Die Richtung ist dann wenig aussagekräftig.</small>' : '')
+    return { kind: 'assumed', value: { speed: 15 / MPM, dir: +source, cells: null } };
+  }
+
+  // Wie gut passte die Prognose in den Stunden, in denen es auch eine Messung gibt?
+  function check() {
+    const pairs = history.map((h) => [h, forecastAt(h.time)]).filter(([, f]) => f);
+    if (pairs.length < 3) return 'Prognose noch nicht mit dem Radar vergleichbar.';
+    const angles = pairs.filter(([h]) => h.speed * MPM >= 5)
+      .map(([h, f]) => Math.abs(((f.dir - h.dir + 540) % 360) - 180)).sort((a, b) => a - b);
+    const off = pairs.reduce((s, [h, f]) => s + Math.abs(f.speed - h.speed), 0) / pairs.length * MPM;
+    const angle = angles.length ? angles[Math.floor(angles.length / 2)] : null;
+    const verdict = angle === null ? 'kaum Strömung' : angle <= 30 && off <= 5 ? '✔ passt gut' : angle <= 60 ? '◐ passt mäßig' : '✖ passt schlecht';
+    return `<b>Prognose gegen Radar: ${verdict}</b><br><small>letzte ${pairs.length} Stunden: ${angle === null ? '' : `Richtung ${Math.round(angle)}° daneben, `}Stärke ${Math.round(off)} m/min daneben</small>`;
+  }
+
+  async function update() {
+    const pick = choose(), value = pick.value, ticket = ++run;
+    const key = `${pick.kind}/${value ? +value.time || value.dir : 'none'}/${pick.missing ? pick.time : ''}`;
+    $('cCheck').innerHTML = forecast.length ? check() : 'Keine Prognose verfügbar.';
+    chart();
+    if (key === shown) return false;
+    if (!value) {
+      shown = key;
+      const text = pick.kind === 'forecast' ? 'Keine Prognose für diesen Zeitpunkt' : 'Keine Radarmessung verfügbar';
+      $('cTime').textContent = text;
+      $('radarBadge').textContent = text;
+      $('cValue').textContent = 'Wähle unten eine andere Quelle oder eine Annahme.';
+      drive = null; current = null; lines.visible = map.visible = false;
+      return true;
+    }
+    const next = await pattern(value.dir);
+    if (ticket !== run) return false;               // inzwischen wurde etwas anderes gewaehlt
+    shown = key;
+    drive = value; current = next;
+    const out = `${speed(drive.speed)} nach ${toward(drive.dir)}`;
+    if (pick.kind === 'radar') {
+      const age = (Date.now() - drive.time) / 3600000;
+      const at = `${clock.format(drive.time)} Uhr`;
+      $('cTime').textContent = `Gemessen: ${at} (vor ${age.toFixed(0)} h, Ortszeit)`;
+      $('radarBadge').innerHTML = `Radarmessung <b>${at}</b> (vor ${age.toFixed(0)} h): ${out}`;
+      $('cValue').innerHTML = `Draußen: <b>${out}</b>`
+        + (pick.missing ? `<br><small><b>Für ${clock.format(pick.time)} Uhr gibt es keine Prognose.</b> Gezeigt wird die letzte Messung.</small>` : '')
+        + (drive.speed < 0.2 ? '<br><small>Sehr schwach: Die Richtung ist dann wenig aussagekräftig.</small>' : '')
         + (age > 12 ? '<br><small><b>Messung ist älter als 12 Stunden.</b></small>' : '');
+    } else if (pick.kind === 'forecast') {
+      const at = `${clock.format(drive.time)} Uhr`;
+      $('cTime').textContent = `Prognose für ${at} (ICATMAR-Modell, keine Messung)`;
+      $('radarBadge').innerHTML = `<b>Prognose</b> für <b>${at}</b>: ${out}`;
+      $('cValue').innerHTML = `Draußen (Prognose): <b>${out}</b>`;
     } else {
       $('cTime').textContent = 'Annahme, keine Messung';
-      $('radarBadge').innerHTML = `<b>Annahme, keine Messung:</b> ${speed(drive.speed)} nach ${toward(drive.dir)}`;
-      $('cValue').innerHTML = `Draußen: <b>${speed(drive.speed)} nach ${toward(drive.dir)}</b>`;
+      $('radarBadge').innerHTML = `<b>Annahme, keine Messung:</b> ${out}`;
+      $('cValue').innerHTML = `Draußen: <b>${out}</b>`;
     }
     const mismatch = Math.abs(((current.dir - drive.dir + 540) % 360) - 180);
     if (mismatch > 25) {
@@ -426,21 +488,29 @@ export async function initCurrent({ world, meta, z, site }) {
     drawStream(field);
     drawMap(current);
     describe();
+    return true;
   }
+  const refreshView = async () => { if (await update()) listeners.forEach((f) => f()); };
 
   function chart() {
     const CW = 300, PAD = 28, SH = 70, DH = 60, GAP = 12;
     if (history.length < 2) { $('cChart').innerHTML = ''; return; }
-    const t0 = +history[0].time, t1 = +history.at(-1).time;
+    const t0 = +history[0].time, t1 = Math.max(+history.at(-1).time, +(forecast.at(-1)?.time ?? 0));
+    const ahead = forecast.filter((f) => f.time >= t0);
     const x = (t) => PAD + (t - t0) / (t1 - t0) * (CW - PAD - 4);
-    const top = Math.max(20, Math.ceil(Math.max(...history.map((h) => h.speed * MPM)) / 10) * 10);
+    const top = Math.max(20, Math.ceil(Math.max(...[...history, ...ahead].map((h) => h.speed * MPM)) / 10) * 10);
     const ys = (v) => 8 + (1 - v / top) * (SH - 8), yd = (d) => SH + GAP + d / 360 * DH;
     let svg = '';
     for (const v of [0, top / 2, top]) svg += `<line class="grid" x1="${PAD}" x2="${CW - 4}" y1="${ys(v)}" y2="${ys(v)}"/><text x="${PAD - 4}" y="${ys(v) + 3}" text-anchor="end">${v}</text>`;
     ['N', 'O', 'S', 'W', 'N'].forEach((n, k) => { svg += `<line class="grid" x1="${PAD}" x2="${CW - 4}" y1="${yd(k * 90)}" y2="${yd(k * 90)}"/><text x="${PAD - 4}" y="${yd(k * 90) + 3}" text-anchor="end">${n}</text>`; });
     svg += `<path d="${history.map((h, i) => `${i ? 'L' : 'M'}${x(+h.time).toFixed(1)} ${ys(h.speed * MPM).toFixed(1)}`).join('')}" fill="none" stroke="#2a78d6" stroke-width="2"/>`;
     for (const h of history) svg += `<circle cx="${x(+h.time).toFixed(1)}" cy="${yd(h.dir).toFixed(1)}" r="2" fill="#2a78d6"><title>${clock.format(h.time)}: ${speed(h.speed)} nach ${toward(h.dir)}</title></circle>`;
-    svg += `<text x="${PAD}" y="${SH + GAP + DH + 11}">${clock.format(history[0].time)}</text><text x="${CW - 4}" y="${SH + GAP + DH + 11}" text-anchor="end">${clock.format(history.at(-1).time)}</text>`;
+    if (ahead.length > 1) {
+      svg += `<path d="${ahead.map((h, i) => `${i ? 'L' : 'M'}${x(+h.time).toFixed(1)} ${ys(h.speed * MPM).toFixed(1)}`).join('')}" fill="none" stroke="#e8730c" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+      for (const h of ahead) svg += `<circle cx="${x(+h.time).toFixed(1)}" cy="${yd(h.dir).toFixed(1)}" r="1.3" fill="#e8730c"><title>Prognose ${clock.format(h.time)}: ${speed(h.speed)} nach ${toward(h.dir)}</title></circle>`;
+    }
+    if (when >= t0 && when <= t1) svg += `<line x1="${x(when).toFixed(1)}" x2="${x(when).toFixed(1)}" y1="8" y2="${SH + GAP + DH}" stroke="#c0392b" stroke-width="1.2"/>`;
+    svg += `<text x="${PAD}" y="${SH + GAP + DH + 11}">${clock.format(history[0].time)}</text><text x="${CW - 4}" y="${SH + GAP + DH + 11}" text-anchor="end">${clock.format(new Date(t1))}</text>`;
     $('cChart').setAttribute('viewBox', `0 0 ${CW} ${SH + GAP + DH + 14}`);
     $('cChart').innerHTML = svg;
   }
@@ -448,18 +518,18 @@ export async function initCurrent({ world, meta, z, site }) {
   let loading = null;
   const listeners = [];
   async function refresh() {
-    $('cStatus').textContent = 'Lade Radarmessung …';
-    try {
-      history = await loadRadar();
-      $('cStatus').textContent = history.length ? '' : 'Der Radarserver liefert gerade keine brauchbaren Werte.';
-    } catch (err) {
-      $('cStatus').textContent = err.message;
-    }
-    chart();
-    await update();
-    listeners.forEach((f) => f());
+    $('cStatus').textContent = 'Lade Radarmessung und Prognose …';
+    const [radar, model] = await Promise.allSettled([loadRadar(), loadForecast()]);
+    history = radar.status === 'fulfilled' ? radar.value : [];
+    forecast = model.status === 'fulfilled' ? model.value : [];
+    $('cStatus').textContent = [
+      history.length ? '' : 'Der Radarserver liefert gerade keine brauchbaren Werte.',
+      forecast.length ? `Prognose bis ${clock.format(forecast.at(-1).time)} Uhr.` : 'Die Prognose ist gerade nicht abrufbar.',
+    ].join(' ');
+    shown = '';
+    await refreshView();
   }
-  $('cSource').onchange = async () => { await update(); listeners.forEach((f) => f()); };
+  $('cSource').onchange = refreshView;
   $('cLines').onchange = (e) => { lines.visible = e.target.checked && !!drive; };
   $('cMap').onchange = () => {
     legend();
@@ -477,6 +547,17 @@ export async function initCurrent({ world, meta, z, site }) {
     },
     // ---- fuer den Kursplaner: Stroemung in m/min und wohin
     ensure() { return (loading ??= refresh()); },
+    // Zeitpunkt des Zeitreglers (ms)
+    setTime(time) {
+      if (time === when) return;
+      when = time;
+      loading?.then(refreshView);
+    },
+    label() {
+      if (!drive) return 'keine Strömungsdaten';
+      if (!drive.time) return 'Strom: Annahme';
+      return `Strom: ${drive.cells ? 'Radar' : 'Prognose'} ${clock.format(drive.time)} Uhr`;
+    },
     onUpdate(f) { listeners.push(f); },
     at(x, y) {
       if (!drive || !current || x > halfX) return null;

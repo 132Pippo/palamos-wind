@@ -27,12 +27,6 @@ function ramp(stops, v) {
   return new THREE.Color(stops.at(-1)[1]);
 }
 
-// Bedienfelder lassen sich ueber die Ueberschrift einklappen; in schmalen Fenstern zu Beginn zu
-for (const panel of document.querySelectorAll('.fold')) {
-  panel.querySelector('h1').onclick = () => panel.classList.toggle('closed');
-  panel.classList.toggle('closed', innerWidth < 600);
-}
-
 // Revier waehlen: Adresse (?site=...), sonst zuletzt benutzt, sonst das erste
 function chooseSite(sites) {
   let saved = null;
@@ -73,7 +67,6 @@ async function main() {
   ]);
   const { width: W, height: H, res } = meta;
   const sizeX = (W - 1) * res, sizeY = (H - 1) * res;
-  $('title').textContent = `Revier ${meta.name}`;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -206,29 +199,67 @@ async function main() {
     .map(([d, c]) => `<span><span class="sw" style="background:${c}"></span>${d}</span>`).join('');
 
   let wind = null, current = null, layer = 'wind';
+  // Karte zeigt entweder Wind oder Stroemung; in "Bahn" und "Karte" bleibt, was zuletzt zu sehen war
   function showLayer(name) {
     layer = name;
     const sea = name === 'current';
     wind?.setVisible(!sea);
     current?.setVisible(sea);
-    $('windContent').hidden = sea;
-    $('curContent').hidden = !sea;
-    $('showWind').setAttribute('aria-pressed', String(!sea));
-    $('showCurrent').setAttribute('aria-pressed', String(sea));
-    $('layerTitle').innerHTML = sea ? 'Strömung <small>(Oberfläche)</small>' : 'Wind <small>(10 m Höhe)</small>';
-    $('wLines').closest('label').hidden = sea;
   }
-  $('showWind').onclick = () => showLayer('wind');
-  $('showCurrent').onclick = () => showLayer('current');
+
+  // ---- vier Themen: immer nur eines offen
+  const dock = $('dock'), phone = matchMedia('(max-width: 700px)');
+  let tab = 'wind', courseOffered = false;
+  const setSheet = (state) => { dock.classList.remove('s-peek', 's-half', 's-full'); dock.classList.add(`s-${state}`); };
+  const sheet = () => ['peek', 'half', 'full'].find((s) => dock.classList.contains(`s-${s}`));
+  function showTab(name) {
+    if (name === tab) { if (phone.matches) setSheet(sheet() === 'peek' ? 'half' : 'peek'); return; }
+    tab = name;
+    for (const b of $('tabs').children) b.setAttribute('aria-pressed', String(b.dataset.tab === name));
+    for (const p of document.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== name;
+    $('body').scrollTop = 0;
+    if (sheet() === 'peek' && name === 'map') setSheet('half');
+    if (name === 'wind' || name === 'current') showLayer(name);
+    if (name !== 'course') course?.stopMoving();
+    else if (!courseOffered && course) { courseOffered = true; if (!$('rShow').checked) $('rShow').click(); }
+  }
+  for (const b of $('tabs').children) b.onclick = () => showTab(b.dataset.tab);
+
+  // Blatt am Handy: am Griff hoch- und runterziehen oder antippen
+  let gripY = null;
+  $('grip').addEventListener('pointerdown', (e) => { gripY = e.clientY; $('grip').setPointerCapture(e.pointerId); });
+  $('grip').addEventListener('pointerup', (e) => {
+    if (gripY === null) return;
+    const dy = e.clientY - gripY, order = ['peek', 'half', 'full'], i = order.indexOf(sheet());
+    gripY = null;
+    if (Math.abs(dy) < 25) setSheet(i === 1 ? 'peek' : 'half');
+    else setSheet(order[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1) * (Math.abs(dy) > 250 ? 2 : 1)))]);
+  });
+
+  // Blickmitte in den sichtbaren Teil der Karte ruecken (neben der Leiste bzw. ueber dem Blatt)
+  function fitView() {
+    camera.aspect = innerWidth / innerHeight;
+    const box = dock.getBoundingClientRect();
+    const left = phone.matches ? 0 : box.right;
+    const bottom = phone.matches ? Math.min(innerHeight - box.top, innerHeight * 0.55) : 0;
+    camera.setViewOffset(innerWidth, innerHeight, -left / 2, bottom / 2, innerWidth, innerHeight);
+    camera.updateProjectionMatrix();
+  }
+  new ResizeObserver(fitView).observe(dock);
+  fitView();
   let course = null;
   const windReady = initWind({ world, meta, z, canopy, site }).then((w) => { wind = w; wind.setVisible(layer === 'wind'); }).catch((e) => console.error(e));
-  const currentReady = initCurrent({ world, meta, z, site }).then((c) => { current = c; $('layerButtons').hidden = !c; }).catch((e) => console.error(e));
+  const currentReady = initCurrent({ world, meta, z, site }).then((c) => { current = c; $('tabCurrent').hidden = !c; }).catch((e) => console.error(e));
   initCourse({ scene, camera, dom: renderer.domElement, controls, meta, z, site, getWind: () => wind, getCurrent: () => current })
     .then(async (c) => {
       course = c;
       await Promise.all([windReady, currentReady]);
-      wind?.onUpdate(() => course.update());       // Zeitregler oder Modellwechsel: Bahn neu auslegen
+      // Zeitregler oder Modellwechsel: Stroemung auf denselben Zeitpunkt, Bahn neu auslegen
+      wind?.onUpdate(() => { current?.setTime(wind.time()); course.update(); });
+      current?.setTime(wind?.time() ?? null);
       current?.onUpdate(() => course.update());
+      course.update();                             // falls die Bahn schon vor den Wetterdaten angehakt wurde
+      if (tab === 'course' && !courseOffered) { courseOffered = true; if (!$('rShow').checked) $('rShow').click(); }
     }).catch((e) => console.error(e));
 
   // Klick (ohne Ziehen) liest Tiefe bzw. Hoehe ab
@@ -265,9 +296,9 @@ async function main() {
     $('info').innerHTML = `${what}${veg}<br>${mix(1).toFixed(5)}° N, ${mix(0).toFixed(5)}° O<br><small>Quelle: ${meta.sources[source[i]]}</small>`;
   });
 
+  $('info').onclick = () => { $('info').classList.remove('filled'); marker.visible = false; }; // antippen schliesst
   addEventListener('resize', () => {
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
+    fitView();
     renderer.setSize(innerWidth, innerHeight);
   });
   renderer.setAnimationLoop(() => {
@@ -279,7 +310,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  $('title').textContent = 'Fehler beim Laden';
+  $('wHead').textContent = 'Fehler beim Laden';
   $('info').textContent = err.message;
   console.error(err);
 });
