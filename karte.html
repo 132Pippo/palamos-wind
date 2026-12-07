@@ -133,6 +133,8 @@
     <label><input type="checkbox" id="wColors"> <b>Windfarben auf der Karte</b></label>
     <div class="seg" id="wTerrain" hidden><button type="button" data-v="terrain">mit Gelände</button><button type="button" data-v="raw">nur Wettermodell</button></div>
     <div><small id="wTerrainNote"></small></div>
+    <label hidden><input type="checkbox" id="wTurb"> <b>Windunruhe auf der Karte</b></label>
+    <div><small id="wTurbNote"></small></div>
     <div id="wLocal"></div>
     <div id="wAgree"></div>
     <div><small id="wPlace"></small></div>
@@ -142,7 +144,7 @@
     <details open><summary>Darstellung auf der Karte</summary>
       <label>Stromlinien: <select id="wModel"></select></label>
       <label hidden>Ansicht: <select id="wMode"><option value="raw">reine Vorhersage</option><option value="terrain">Vorhersage + Gelände</option></select></label>
-      <label hidden>Farbkarte: <select id="wMap"><option value="">keine</option><option value="speed">Windfarben (Knoten)</option><option value="turn">Dreher</option><option value="factor">Gelände: mehr / weniger Wind</option></select></label>
+      <label hidden>Farbkarte: <select id="wMap"><option value="">keine</option><option value="speed">Windfarben (Knoten)</option><option value="turb">Windunruhe</option><option value="turn">Dreher</option><option value="factor">Gelände: mehr / weniger Wind</option></select></label>
       <div id="wMapLegend"></div>
       <div><small id="wNote"></small></div>
       <label hidden>Linienfarbe: <select id="wLineColor"><option value="speed">Windstärke</option><option value="turn">Dreher</option></select></label>

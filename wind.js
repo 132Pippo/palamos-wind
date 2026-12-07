@@ -262,7 +262,9 @@ async function loadCfd(site) {
   const { cases } = await response.json();
   return Promise.all(cases.map(async (c) => {
     const raw = new Float32Array(await (await fetch(`data/${site}/${c.file}`, { cache: 'no-store' })).arrayBuffer());
-    return { ...c, factor: raw.subarray(0, c.cols * c.rows), turn: raw.subarray(c.cols * c.rows) };
+    // Unruhe (Turbulenzgrad) liegt, falls ausgelesen, in einer eigenen Datei
+    const ti = c.ti ? new Float32Array(await (await fetch(`data/${site}/${c.ti}`, { cache: 'no-store' })).arrayBuffer()) : null;
+    return { ...c, factor: raw.subarray(0, c.cols * c.rows), turn: raw.subarray(c.cols * c.rows), tiField: ti };
   }));
 }
 
@@ -403,6 +405,11 @@ const MAPS = {
 };
 const NEUTRAL = '#d9d8d4';
 
+// Unruhe: Turbulenzgrad in Prozent = typische Schwankung der Windstaerke. Grenzen oben, Farbe, Name
+const CALM = [[7, '#6baed6', 'ruhig'], [9.5, '#c6dbef', 'ziemlich ruhig'], [12, '#fde08a', 'etwas unruhig'],
+  [16, '#f08c3a', 'unruhig'], [Infinity, '#c23b3a', 'sehr unruhig']];
+const calmClass = (percent) => CALM.find(([limit]) => percent < limit);
+
 function makeColorMap({ meta, z }) {
   const { width: W, height: H, res } = meta;
   const step = 3; // jeder dritte Gitterpunkt reicht (30 m)
@@ -444,11 +451,27 @@ function makeColorMap({ meta, z }) {
     texture.needsUpdate = true;
   }
 
-  function update(kind, effect, speedAt) {
-    mesh.visible = kind === 'speed' ? !!speedAt : !!(kind && effect);
+  function turbulenceMap(tiAt) {
+    const image = g.createImageData(canvas.width, canvas.height);
+    for (let j = 0; j < canvas.height; j++) {
+      for (let i = 0; i < canvas.width; i++) {
+        const col = i * step + 1, row = j * step + 1;
+        if (z[row * W + col] > -0.5) continue;
+        const percent = 100 * tiAt((col - (W - 1) / 2) * res, ((H - 1) / 2 - row) * res);
+        image.data.set([...rgb(calmClass(percent)[1]), 215], (j * canvas.width + i) * 4);
+      }
+    }
+    g.putImageData(image, 0, 0);
+    texture.needsUpdate = true;
+  }
+
+  function update(kind, effect, sampleAt) {
+    const own = kind === 'speed' || kind === 'turb';
+    mesh.visible = own ? !!sampleAt : !!(kind && effect);
     if (!mesh.visible) return;
-    filter(kind !== 'speed');
-    if (kind === 'speed') { speedMap(speedAt); return; }
+    filter(!own);
+    if (kind === 'speed') { speedMap(sampleAt); return; }
+    if (kind === 'turb') { turbulenceMap(sampleAt); return; }
     const map = MAPS[kind], image = g.createImageData(canvas.width, canvas.height);
     const neg = map.neg.map(rgb), pos = map.pos.map(rgb), neutral = rgb(NEUTRAL);
     for (let j = 0; j < canvas.height; j++) {
@@ -466,7 +489,7 @@ function makeColorMap({ meta, z }) {
   }
 
   function legend(kind, reference) {
-    if (!kind || kind === 'speed') return '';
+    if (!kind || kind === 'speed' || kind === 'turb') return '';
     const m = MAPS[kind], box = (c) => `<span class="sw" style="background:${c};margin:0"></span>`;
     const colors = [...[...m.neg].reverse(), NEUTRAL, ...m.pos];
     return `<div>${colors.map(box).join('')}</div><small>${m.low} ← → ${m.high} · Stufen ab ${m.limits.join(' / ')}${m.unit}, grau darunter · ${reference}</small>`;
@@ -541,7 +564,40 @@ export async function initWind(ctx) {
     };
   }
 
+  // Unruhe fuer die gezeigte Windrichtung: naechste gerechnete Richtung, hoechstens 22,5 Grad daneben
+  function turbulence() {
+    const dir = mode.startsWith('test:') ? +mode.slice(5) : average(offshore.map((i) => data[model][i][t]))?.dir;
+    const withTi = cases.filter((c) => c.tiField);
+    if (dir == null || !withTi.length) return { at: null, dir };
+    const best = withTi.reduce((a, b) => (angleDiff(b.dir, dir) < angleDiff(a.dir, dir) ? b : a));
+    if (angleDiff(best.dir, dir) > 22.5) return { at: null, dir, have: withTi.map((c) => dirText(c.dir)).join(', ') };
+    const field = sampler({ ...best, factor: best.tiField, turn: best.tiField }, ctx.meta);
+    return { at: (x, y) => field(x, y).factor, dir, from: dir };
+  }
+
+  // Wie weit liegt vom Ort aus Land windaufwaerts? (null: bis zum Kartenrand keines)
+  function upwindLand(x, y, from) {
+    const dx = Math.sin(from * Math.PI / 180), dy = Math.cos(from * Math.PI / 180);
+    for (let r = 20; r < 12000; r += 20) {
+      const px = x + dx * r, py = y + dy * r;
+      if (Math.abs(px) > ctx.meta.width * ctx.meta.res / 2 || Math.abs(py) > ctx.meta.height * ctx.meta.res / 2) return null;
+      if (!isWater(px, py)) return r;
+    }
+    return null;
+  }
+
+  function describeCalm() {
+    const turb = turbulence();
+    if (!clicked || !turb.at) { $('wLocal').textContent = turb.at ? 'Ins Wasser klicken zeigt die Unruhe an diesem Ort.' : ''; return; }
+    if (!isWater(clicked.x, clicked.y)) { $('wLocal').textContent = 'Hier ist Land.'; return; }
+    const share = turb.at(clicked.x, clicked.y), name = calmClass(100 * share)[2];
+    const land = upwindLand(clicked.x, clicked.y, turb.from);
+    $('wLocal').innerHTML = `<div class="why">Am Klickpunkt: <b>${name}</b><br>Stärke schwankt typisch um ±${Math.round(100 * share)} %, Richtung um etwa ±${Math.round(share * 180 / Math.PI)}°`
+      + `<br><small>${land === null ? 'Windaufwärts bis zum Kartenrand kein Land.' : `Windaufwärts liegt Land in ${land < 1000 ? `${land} m` : `${(land / 1000).toFixed(1).replace('.', ',')} km`}.`}</small></div>`;
+  }
+
   function drawLocal(effect) {
+    if (mapKind === 'turb') { describeCalm(); return; }
     if (!effect || !clicked) { $('wLocal').textContent = effect ? 'Ins Modell klicken zeigt die Wirkung an diesem Ort.' : ''; return; }
     const wind = effect.uniform ?? modelField(isWater, points, data[model].map((p) => p[t]))(clicked.x, clicked.y);
     if (!wind) { $('wLocal').textContent = ''; return; }
@@ -560,8 +616,12 @@ export async function initWind(ctx) {
   let drawn = '';
   // Farbleiste auf der Karte, solange die Windfarben zu sehen sind
   function scale() {
-    const on = mapKind === 'speed' && layer.visible, range = colorMap.range();
+    const on = (mapKind === 'speed' || mapKind === 'turb') && layer.visible, range = colorMap.range();
     $('windScale').hidden = !on;
+    $('wTurb').checked = mapKind === 'turb';
+    $('wTurb').closest('label').hidden = !cases.some((c) => c.tiField);
+    const missing = mapKind === 'turb' && times.length ? turbulence() : null;
+    $('wTurbNote').textContent = missing && !missing.at ? `Für Wind aus ${dirText(missing.dir)} ist die Unruhe nicht gerechnet (vorhanden: ${missing.have}).` : '';
     $('wColors').checked = mapKind === 'speed';
     $('wTerrain').hidden = !cases.length || mapKind !== 'speed';
     for (const b of $('wTerrain').children) b.setAttribute('aria-pressed', String(b.dataset.v === mode));
@@ -569,6 +629,13 @@ export async function initWind(ctx) {
     $('wTerrainNote').textContent = mapKind === 'speed' && mode === 'terrain' && times.length && !terrainEffect().effect
       ? 'Für diese Windrichtung ist kein Gelände gerechnet, die Farben zeigen nur das Wettermodell.' : '';
     if (!on) return;
+    if (mapKind === 'turb') {
+      $('windScale').innerHTML = turbulence().at
+        ? CALM.map(([, color, name]) => `<span style="white-space:nowrap"><span class="sw" style="background:${color}"></span>${name}</span>`).join(' ')
+          + '<br><small>Verwirbelung durch Gelände, ohne Thermik</small>'
+        : '<small>Für diese Windrichtung nicht gerechnet.</small>';
+      return;
+    }
     const stops = [0, 3, 7, 10, 15, 21, 27, 35];
     $('windScale').innerHTML = `<div class="bar" style="background:linear-gradient(90deg,${stops.map((v, i) => `rgb(${blend(WIND, v)}) ${i / (stops.length - 1) * 100}%`)})"></div>`
       + `<div class="ticks">${stops.map((v) => `<span>${v}</span>`).join('')}</div>`
@@ -595,7 +662,7 @@ export async function initWind(ctx) {
         const field = effect?.uniform ? () => effect.uniform : modelField(isWater, points, values);
         speedAt = (x, y) => { const wind = field(x, y); return wind && wind.speed * (effect ? effect.at(x, y).factor : 1); };
       }
-      colorMap.update(mapKind, effect, speedAt);
+      colorMap.update(mapKind, effect, mapKind === 'turb' ? turbulence().at : speedAt);
     }
     scale();
   }
@@ -608,6 +675,10 @@ export async function initWind(ctx) {
     $('wHead').innerHTML = now
       ? `<span class="big">${now.speed.toFixed(0)} kn</span> aus ${dirText(now.dir)}${now.gust == null ? '' : ` · Böen ${now.gust.toFixed(0)}`}<br><small>${MODELS[model].name}, Wind in 10 m Höhe</small>`
       : 'Keine Daten für diesen Zeitpunkt.';
+    if (now?.gust != null && now.speed >= 3) {
+      const extra = now.gust / now.speed - 1;
+      $('wHead').innerHTML += `<br><small>Böen ${Math.round(100 * extra)} % über dem Mittel: <b>${extra < 0.35 ? 'gleichmäßig' : extra < 0.7 ? 'böig' : 'sehr böig'}</b></small>`;
+    }
     $('wPlace').innerHTML = selected == null ? 'Mittel über die Wasserfläche'
       : `Punkt ${points[selected].lat.toFixed(3)}° N, ${points[selected].lon.toFixed(3)}° O <a href="#" id="wAll">Mittel</a>`;
     $('wAll')?.addEventListener('click', (e) => { e.preventDefault(); selected = null; draw(); });
@@ -707,7 +778,7 @@ export async function initWind(ctx) {
   $('wMap').onchange = (e) => {
     mapKind = e.target.value;
     // Eine Farbkarte braucht Gelaendewirkung: sonst auf den Testfall wechseln
-    if (mapKind && mapKind !== 'speed' && !terrainEffect().effect) { mode = `test:${cases[0].dir}`; $('wMode').value = mode; }
+    if (mapKind && mapKind !== 'speed' && mapKind !== 'turb' && !terrainEffect().effect) { mode = `test:${cases[0].dir}`; $('wMode').value = mode; }
     draw();
   };
   $('wLineColor').onchange = (e) => {
@@ -726,6 +797,11 @@ export async function initWind(ctx) {
     $('wMap').value = mapKind;
     // Windfarben zeigen von Haus aus den Wind mit Gelaendewirkung
     if (mapKind && mode === 'raw' && cases.length) { mode = 'terrain'; $('wMode').value = mode; }
+    draw();
+  };
+  $('wTurb').onchange = (e) => {
+    mapKind = e.target.checked ? 'turb' : '';
+    $('wMap').value = mapKind;
     draw();
   };
   for (const b of $('wTerrain').children) b.onclick = () => { mode = b.dataset.v; $('wMode').value = mode; draw(); };
