@@ -1,5 +1,6 @@
 // Wettermodelle ueber Open-Meteo: Stromlinien ueber Land und Wasser, Zeitregler, Modellvergleich
 import * as THREE from 'three';
+import { WIND, blend } from './windfarben.js';
 
 // Modelle, Zeitzone und Zeitformate stammen aus der Konfiguration des Reviers (siehe configure)
 let MODELS = [], ZONE = 'UTC', fmtTime, fmtDay, fmtHour;
@@ -176,7 +177,8 @@ function makeStreamlines(ctx, points) {
   mesh.frustumCulled = false;
   mesh.onBeforeRender = () => { material.uniforms.uTime.value = performance.now() / 1000; };
 
-  function update(values, effect = null, byTurn = false, boost = 1) {
+  // plain: weisse Linien, wenn die Farbe schon als Flaeche darunter liegt
+  function update(values, effect = null, byTurn = false, boost = 1, plain = false) {
     material.uniforms.uBase.value = byTurn && effect ? 0.75 : 0.22; // Farben muessen durchgehend lesbar sein
     const background = effect?.uniform ? () => effect.uniform : modelField(isWater, points, values);
     const field = (x, y) => {
@@ -225,7 +227,7 @@ function makeStreamlines(ctx, points) {
             const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
             const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
             if (i) t += STEP / Math.max(2, p.speed) * 6;
-            const color = byTurn && effect ? turnColor(p.turn) : speedColor(p.speed);
+            const color = byTurn && effect ? turnColor(p.turn) : plain ? new THREE.Color('#ffffff') : speedColor(p.speed);
             for (const side of [-1, 1]) {
               const x = p.x + nx * side * 22, y = p.y + ny * side * 22;
               pos.push(x, y, surface(x, y) + 12);
@@ -418,9 +420,35 @@ function makeColorMap({ meta, z }) {
 
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
-  function update(kind, effect) {
-    mesh.visible = !!(kind && effect);
+  const filter = (nearest) => {
+    const next = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+    if (texture.magFilter !== next) { texture.magFilter = next; texture.needsUpdate = true; }
+  };
+  // Windstaerke in Knoten als Flaeche; speedAt(x, y) liefert den Wind der gewaehlten Ansicht
+  let range = null;
+  function speedMap(speedAt) {
+    const image = g.createImageData(canvas.width, canvas.height);
+    let low = Infinity, high = 0;
+    for (let j = 0; j < canvas.height; j++) {
+      for (let i = 0; i < canvas.width; i++) {
+        const col = i * step + 1, row = j * step + 1;
+        if (z[row * W + col] > -0.5) continue;
+        const v = speedAt((col - (W - 1) / 2) * res, ((H - 1) / 2 - row) * res);
+        if (v == null) continue;
+        low = Math.min(low, v); high = Math.max(high, v);
+        image.data.set([...blend(WIND, v), 215], (j * canvas.width + i) * 4);
+      }
+    }
+    range = high ? [low, high] : null;
+    g.putImageData(image, 0, 0);
+    texture.needsUpdate = true;
+  }
+
+  function update(kind, effect, speedAt) {
+    mesh.visible = kind === 'speed' ? !!speedAt : !!(kind && effect);
     if (!mesh.visible) return;
+    filter(kind !== 'speed');
+    if (kind === 'speed') { speedMap(speedAt); return; }
     const map = MAPS[kind], image = g.createImageData(canvas.width, canvas.height);
     const neg = map.neg.map(rgb), pos = map.pos.map(rgb), neutral = rgb(NEUTRAL);
     for (let j = 0; j < canvas.height; j++) {
@@ -438,12 +466,12 @@ function makeColorMap({ meta, z }) {
   }
 
   function legend(kind, reference) {
-    if (!kind) return '';
+    if (!kind || kind === 'speed') return '';
     const m = MAPS[kind], box = (c) => `<span class="sw" style="background:${c};margin:0"></span>`;
     const colors = [...[...m.neg].reverse(), NEUTRAL, ...m.pos];
     return `<div>${colors.map(box).join('')}</div><small>${m.low} ← → ${m.high} · Stufen ab ${m.limits.join(' / ')}${m.unit}, grau darunter · ${reference}</small>`;
   }
-  return { mesh, update, legend };
+  return { mesh, update, legend, range: () => range };
 }
 
 export async function initWind(ctx) {
@@ -469,7 +497,8 @@ export async function initWind(ctx) {
   $('wBoost').closest('label').hidden = !cases.length;
   $('wLineColor').closest('label').hidden = !cases.length;
   const speedScale = () => SPEED.map(([v, c]) => `<span><span class="sw" style="background:${c}"></span>${v}</span>`).join(' ') + ' kn';
-  $('wMap').closest('label').hidden = !cases.length;
+  if (!cases.length) for (const o of [...$('wMap').options]) if (o.value === 'turn' || o.value === 'factor') o.remove();
+  $('wMap').closest('label').hidden = false;
   $('wMode').closest('label').hidden = !cases.length;
   cases.sort((a, b) => a.dir - b.dir);
   $('wMode').querySelector('option[value="test"]')?.remove();
@@ -529,6 +558,22 @@ export async function initWind(ctx) {
   $('wModel').innerHTML = MODELS.map((m, i) => `<option value="${i}">${m.name} (${m.grid})</option>`).join('');
 
   let drawn = '';
+  // Farbleiste auf der Karte, solange die Windfarben zu sehen sind
+  function scale() {
+    const on = mapKind === 'speed' && layer.visible, range = colorMap.range();
+    $('windScale').hidden = !on;
+    $('wColors').checked = mapKind === 'speed';
+    $('wTerrain').hidden = !cases.length || mapKind !== 'speed';
+    for (const b of $('wTerrain').children) b.setAttribute('aria-pressed', String(b.dataset.v === mode));
+    // sagen, wenn "mit Gelaende" gewaehlt ist, fuer diese Windrichtung aber nichts gerechnet wurde
+    $('wTerrainNote').textContent = mapKind === 'speed' && mode === 'terrain' && times.length && !terrainEffect().effect
+      ? 'Für diese Windrichtung ist kein Gelände gerechnet, die Farben zeigen nur das Wettermodell.' : '';
+    if (!on) return;
+    const stops = [0, 3, 7, 10, 15, 21, 27, 35];
+    $('windScale').innerHTML = `<div class="bar" style="background:linear-gradient(90deg,${stops.map((v, i) => `rgb(${blend(WIND, v)}) ${i / (stops.length - 1) * 100}%`)})"></div>`
+      + `<div class="ticks">${stops.map((v) => `<span>${v}</span>`).join('')}</div>`
+      + `<small>kn${range ? ` · auf dem Wasser jetzt ${range[0].toFixed(0)} bis ${range[1].toFixed(0)}` : ''}</small>`;
+  }
   function drawLines() {
     ring.visible = selected != null;
     if (selected != null) ring.position.set(points[selected].x, points[selected].y, points[selected].height + 20);
@@ -541,10 +586,18 @@ export async function initWind(ctx) {
     $('wBoostNote').textContent = boost > 1 && effect ? `⚠ Linienform zeigt Dreher ${boost}-fach überzeichnet. Zahlen und Farben sind echt.` : '';
     $('wMapLegend').innerHTML = effect ? colorMap.legend(mapKind, effect.reference) : '';
     const wanted = `${mode}/${mapKind}/${byTurn}/${boost}/${model}/${t}/${times[0]}`;
-    if (wanted === drawn) return;
-    drawn = wanted;
-    stream.update(data[model].map((p) => p[t]), effect, byTurn, boost);
-    colorMap.update(mapKind, effect);
+    if (wanted !== drawn) {
+      drawn = wanted;
+      const values = data[model].map((p) => p[t]);
+      stream.update(values, effect, byTurn, boost, mapKind === 'speed');
+      let speedAt = null;
+      if (mapKind === 'speed') {
+        const field = effect?.uniform ? () => effect.uniform : modelField(isWater, points, values);
+        speedAt = (x, y) => { const wind = field(x, y); return wind && wind.speed * (effect ? effect.at(x, y).factor : 1); };
+      }
+      colorMap.update(mapKind, effect, speedAt);
+    }
+    scale();
   }
 
   function drawTable() {
@@ -654,7 +707,7 @@ export async function initWind(ctx) {
   $('wMap').onchange = (e) => {
     mapKind = e.target.value;
     // Eine Farbkarte braucht Gelaendewirkung: sonst auf den Testfall wechseln
-    if (mapKind && !terrainEffect().effect) { mode = `test:${cases[0].dir}`; $('wMode').value = mode; }
+    if (mapKind && mapKind !== 'speed' && !terrainEffect().effect) { mode = `test:${cases[0].dir}`; $('wMode').value = mode; }
     draw();
   };
   $('wLineColor').onchange = (e) => {
@@ -668,7 +721,16 @@ export async function initWind(ctx) {
     draw();
   };
   $('wLines').onchange = (e) => { stream.mesh.visible = e.target.checked; };
+  $('wColors').onchange = (e) => {
+    mapKind = e.target.checked ? 'speed' : '';
+    $('wMap').value = mapKind;
+    // Windfarben zeigen von Haus aus den Wind mit Gelaendewirkung
+    if (mapKind && mode === 'raw' && cases.length) { mode = 'terrain'; $('wMode').value = mode; }
+    draw();
+  };
+  for (const b of $('wTerrain').children) b.onclick = () => { mode = b.dataset.v; $('wMode').value = mode; draw(); };
 
+  let wanted = +new URLSearchParams(location.search).get('t') || 0;
   async function refresh() {
     $('wStatus').textContent = 'Lade Wettermodelle …';
     try {
@@ -677,6 +739,14 @@ export async function initWind(ctx) {
       const now = Date.now() / 1000;
       const first = times.findIndex((time) => time > now - 3600);
       start = Math.max(0, first);
+      if (wanted) {                                  // einmalig: in der Uebersicht gewaehlter Zeitpunkt
+        const i = times.findIndex((time) => time >= wanted);
+        if (i >= 0) {
+          if (i > start + days * 24) { days = 7; $('wDays').value = '7'; }
+          t = i;
+        }
+        wanted = 0;
+      }
       t = Math.max(start, Math.min(t || start, end()));
       Object.assign($('wSlider'), { min: start, max: end(), value: t });
       $('wStatus').textContent = `Abgerufen ${fmtTime.format(Date.now())} (Ortszeit Spanien)`;
@@ -690,7 +760,7 @@ export async function initWind(ctx) {
   await refresh();
 
   return {
-    setVisible(visible) { layer.visible = visible; },
+    setVisible(visible) { layer.visible = visible; scale(); },
     // ---- fuer den Kursplaner
     onUpdate(f) { listeners.push(f); },
     time: () => (times.length ? times[t] * 1000 : null),

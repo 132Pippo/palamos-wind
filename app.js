@@ -59,6 +59,7 @@ async function main() {
     'Geländewirkung: eigene Rechnung mit OpenFOAM. 3D-Darstellung: <a href="vendor/LICENSE" target="_blank" rel="noopener">three.js (MIT)</a>.',
   ].join('<br>');
   document.title = `${site.name} – Revieranalyse 3D`;
+  $('home').href = `./?site=${site.id}`;
 
   const meta = await (await fetch(`${base}meta.json`)).json();
   const [z, canopy, source, buildings] = await Promise.all([
