@@ -12,7 +12,8 @@
   button, a.button { font: inherit; color: inherit; background: none; border: 0; border-radius: 10px; padding: 8px 12px; min-height: 38px; cursor: pointer; touch-action: manipulation; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
   [hidden] { display: none !important; }
   header { display: flex; align-items: center; gap: 6px; padding: 8px 10px 2px; background: var(--page); }
-  header .sites { display: flex; gap: 6px; }
+  header .sites { display: flex; flex-wrap: wrap; gap: 6px; }
+  header .sites button { padding: 8px 9px; }
   header .sites button, header .map, .strip button { background: var(--panel); border: 1px solid var(--edge); border-radius: 9px; }
   header .sites button[aria-pressed=true], .strip button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   header .map { margin-left: auto; }

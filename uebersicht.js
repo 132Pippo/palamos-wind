@@ -4,7 +4,8 @@ import { WIND, blend } from './windfarben.js';
 
 const $ = (id) => document.getElementById(id);
 const PLACE = {                       // Abfragepunkt auf dem Wasser
-  palamos: { lat: 41.835, lon: 3.140, cell: 'sea', marine: [41.80, 3.23] },
+  palamos: { lat: 41.835, lon: 3.140, cell: 'sea', marine: [41.80, 3.23], current: true },
+  rantzausminde: { lat: 55.022, lon: 10.52, cell: 'sea', marine: [55.015, 10.52] },
   duemmer: { lat: 52.515, lon: 8.335, cell: 'nearest', marine: null },
 };
 // zusaetzlich zu den feinen Modellen des Reviers: Modelle, die weiter als eine Woche reichen
@@ -59,8 +60,10 @@ async function load() {
         });
         render();
       }).catch((e) => console.warn(e));
-    loadRadar().then((r) => { radar = r; headline(); }).catch((e) => console.warn(e));
-    loadForecast().then((f) => { flow = f; render(); }).catch((e) => console.warn(e));
+    if (place.current) {              // Radar und Meeresmodell gibt es nur fuer Palamos
+      loadRadar().then((r) => { radar = r; headline(); }).catch((e) => console.warn(e));
+      loadForecast().then((f) => { flow = f; render(); }).catch((e) => console.warn(e));
+    }
   }
 }
 
@@ -119,6 +122,7 @@ function body() {
     out += section('Meer');
     out += row('Welle m', (i) => (data.wave?.[i] ? { html: fixed(data.wave[i].height) } : none));
     out += row('Welle aus', (i) => (data.wave?.[i] ? { html: arrow(data.wave[i].dir) } : none));
+    if (!PLACE[site.id].current) return out;
     const at = (i) => flow.find((f) => Math.abs(f.time / 1000 - times[i]) <= 1800);
     out += row('Strom m/min', (i) => { const f = at(i); return f ? { html: String(Math.round(f.speed * MPM)), bg: '#6ea8dc', cls: 'val' } : none; });
     out += row('Strom nach', (i) => { const f = at(i); return f ? { html: arrow(f.dir, '↑') } : none; });
@@ -252,7 +256,7 @@ $('scroll').addEventListener('click', (e) => {
 });
 
 async function main() {
-  const { sites } = await (await fetch('data/sites.json')).json();
+  const { sites } = await (await fetch('data/sites.json', { cache: 'no-cache' })).json();
   let saved = null;
   try { saved = localStorage.getItem('revier'); } catch { /* ohne Speicher weiter */ }
   const wanted = new URLSearchParams(location.search).get('site') || saved;
@@ -292,7 +296,7 @@ async function main() {
   await load();
   render();
   $('source').innerHTML = `Abgerufen ${fmt.hm.format(Date.now())}. Wetter: <a href="https://open-meteo.com/">Open-Meteo</a>`
-    + `${PLACE[site.id].marine ? ', Strom: <a href="https://www.icatmar.cat">ICATMAR</a>' : ''} (CC BY 4.0). Ohne Gewähr.`;
+    + `${PLACE[site.id].current ? ', Strom: <a href="https://www.icatmar.cat">ICATMAR</a>' : ''} (CC BY 4.0). Ohne Gewähr.`;
 }
 
 main().catch((e) => {

@@ -15,27 +15,19 @@
      "fine": true
     },
     {
-     "id": "meteofrance_arome_france_hd",
-     "name": "AROME HD",
-     "grid": "1,5 km",
-     "km": 1.5,
+     "id": "dwd_icon_eu",
+     "name": "ICON-EU",
+     "grid": "7 km",
+     "km": 7,
      "color": "#eb6834",
-     "fine": true
-    },
-    {
-     "id": "knmi_harmonie_arome_europe",
-     "name": "HARMONIE KNMI",
-     "grid": "2 km",
-     "km": 2.5,
-     "color": "#1baf7a",
-     "fine": true
+     "fine": false
     },
     {
      "id": "dmi_harmonie_arome_europe",
      "name": "HARMONIE DMI",
      "grid": "2 km",
      "km": 2,
-     "color": "#eda100",
+     "color": "#1baf7a",
      "fine": true
     },
     {
@@ -95,6 +87,61 @@
    "attribution": [
     "Gelände, Oberfläche, Bathymetrie: <a href=\"https://www.icgc.cat\" target=\"_blank\" rel=\"noopener\">Institut Cartogràfic i Geològic de Catalunya</a> (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), bearbeitet.",
     "Tieferes Wasser: <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>."
+   ],
+   "waterKind": "sea",
+   "hasDepth": true
+  },
+  {
+   "id": "rantzausminde",
+   "name": "Rantzausminde",
+   "label": "Rantzausminde (Südfünen, Dänemark)",
+   "timezone": "Europe/Copenhagen",
+   "models": [
+    {
+     "id": "dmi_harmonie_arome_europe",
+     "name": "HARMONIE DMI",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#2a78d6",
+     "fine": true
+    },
+    {
+     "id": "dwd_icon_d2",
+     "name": "ICON-D2",
+     "grid": "2 km",
+     "km": 2.2,
+     "color": "#eb6834",
+     "fine": true
+    },
+    {
+     "id": "meteofrance_arome_france_hd",
+     "name": "AROME HD",
+     "grid": "1,5 km",
+     "km": 1.5,
+     "color": "#1baf7a",
+     "fine": true
+    },
+    {
+     "id": "knmi_harmonie_arome_europe",
+     "name": "HARMONIE KNMI",
+     "grid": "2 km",
+     "km": 2.5,
+     "color": "#eda100",
+     "fine": true
+    },
+    {
+     "id": "ecmwf_ifs",
+     "name": "ECMWF",
+     "grid": "9 km",
+     "km": 9,
+     "color": "#e87ba4",
+     "fine": false
+    }
+   ],
+   "attribution": [
+    "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
+    "Wassertiefe (grob, ca. 115 m): <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>.",
+    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "sea",
    "hasDepth": true

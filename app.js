@@ -36,7 +36,7 @@ function chooseSite(sites) {
 }
 
 async function main() {
-  const { sites } = await (await fetch('data/sites.json')).json();
+  const { sites } = await (await fetch('data/sites.json', { cache: 'no-cache' })).json();
   const site = chooseSite(sites);
   base = `data/${site.id}/`;
   // Tasten statt Auswahlliste: funktionieren auf jedem Handy gleich

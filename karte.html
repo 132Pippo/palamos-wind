@@ -25,7 +25,7 @@
   /* ------------------------------------------------ Leiste (Laptop) bzw. Blatt (Handy) */
   #dock { position: fixed; left: 12px; top: 12px; bottom: 12px; width: 340px; display: flex; flex-direction: column; background: rgba(255,255,255,.96); border-radius: 14px; box-shadow: 0 4px 18px rgba(0,0,0,.2); }
   #grip { display: none; }
-  #siteButtons { display: flex; gap: 6px; padding: 10px 12px 0; }
+  #siteButtons { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 0; }
   #siteButtons button { flex: 1; }
   #home { display: flex; align-items: center; padding: 0 10px; border: 1px solid #16232e2e; border-radius: 9px; color: inherit; text-decoration: none; white-space: nowrap; }
   #tabs { display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid #16232e1c; }
@@ -98,7 +98,8 @@
     #tabs { order: 4; border-bottom: 0; padding: 4px 8px 8px; }
     #tabs button { min-height: 44px; }
     #siteButtons { position: fixed; top: 8px; left: 8px; padding: 0; background: rgba(255,255,255,.95); border-radius: 11px; box-shadow: 0 2px 10px rgba(0,0,0,.18); padding: 3px; }
-    #siteButtons button { border: 0; }
+    #siteButtons button { border: 0; padding: 6px 8px; flex: none; }
+    #siteButtons { flex-wrap: wrap; max-width: calc(100% - 72px); }
     #compass { width: 44px; height: 44px; top: 8px; right: 8px; }
     #info { top: 62px; bottom: auto; right: 8px; max-width: 190px; font-size: 12px; }
     #radarBadge { top: 62px; left: 8px; right: 8px; transform: none; white-space: normal; font-size: 12px; }
@@ -166,25 +167,26 @@
   <section data-pane="current" id="curContent" hidden>
     <div id="cValue"></div>
     <div><small id="cTime">–</small></div>
-    <div id="cCheck" class="why"></div>
+    <div id="cCheck" class="why live"></div>
     <div id="cLocal"></div>
-    <label>Quelle draußen: <select id="cSource"></select></label>
+    <label>Strömung: <select id="cSource"></select></label>
+    <div class="step" id="cStrengthRow" hidden><span>Stärke</span><button type="button" data-flow="-5" aria-label="schwächer">−</button><input type="number" id="cStrength" value="15" min="1" max="90" step="5" inputmode="numeric"><button type="button" data-flow="5" aria-label="stärker">+</button><span class="unit">m/min</span></div>
     <label>Farbkarte: <select id="cMap"><option value="speed">Wie viel? (% von draußen)</option><option value="cause">Warum? (Ursache)</option><option value="">keine</option></select></label>
     <label><input type="checkbox" id="cLines" checked> Strömungslinien</label>
-    <label><input type="checkbox" id="cRadar"> Radar-Messfeld draußen zeigen</label>
+    <label class="live"><input type="checkbox" id="cRadar"> Radar-Messfeld draußen zeigen</label>
     <div><small id="cLegend"></small></div>
-    <div><small>Radar (blau) und Prognose (orange, gestrichelt): oben m/min, unten wohin</small></div>
-    <svg id="cChart"></svg>
+    <div class="live"><small>Radar (blau) und Prognose (orange, gestrichelt): oben m/min, unten wohin</small></div>
+    <svg id="cChart" class="live"></svg>
     <details><summary><small><b>Was sehe ich hier?</b></small></summary><small>
       <p><b>Warum läuft es nicht überall gleich?</b> Zwei Ursachen. <b>Flaches Wasser:</b> Der Boden bremst; bei 8 m Tiefe läuft nur etwa halb so viel wie bei 30 m. <b>Küstenform:</b> In Buchten und hinter Kaps oder Molen läuft das Wasser vorbei statt hinein; um Vorsprünge und Untiefen herum wird es schneller. Die Karte „Warum?“ zeigt, was wo überwiegt, ein Klick nennt beide Anteile.</p>
-      <p><b>Radar oder Prognose?</b> „Nach Zeitregler“ nimmt bis 4 Stunden nach der letzten Messung das Radar, danach die Prognose des ICATMAR-Meeresmodells (reicht meist nur bis zum Ende des Tages). „Prognose gegen Radar“ zeigt, wie gut das Modell zuletzt getroffen hat.</p>
-      <p><b>Radar-Messfeld</b> (einschaltbar): gemessene Oberflächenströmung vom Küstenradar. Zwischen Modellrand und Radar gibt es keine Werte; leere Stellen sind Messlücken.</p>
-      <p><b>In der Bucht:</b> <i>berechnet</i>, nicht gemessen. Angetrieben vom Radarwert draußen: Flaches Wasser bremst, Wasser weicht Land und Untiefen aus. Ab 30 m Tiefe bremst der Boden nicht mehr.</p>
+      <p class="live"><b>Radar oder Prognose?</b> „Nach Zeitregler“ nimmt bis 4 Stunden nach der letzten Messung das Radar, danach die Prognose des ICATMAR-Meeresmodells (reicht meist nur bis zum Ende des Tages). „Prognose gegen Radar“ zeigt, wie gut das Modell zuletzt getroffen hat.</p>
+      <p class="live"><b>Radar-Messfeld</b> (einschaltbar): gemessene Oberflächenströmung vom Küstenradar. Zwischen Modellrand und Radar gibt es keine Werte; leere Stellen sind Messlücken.</p>
+      <p class="live"><b>In der Bucht:</b> <i>berechnet</i>, nicht gemessen. Angetrieben vom Radarwert draußen: Flaches Wasser bremst, Wasser weicht Land und Untiefen aus. Ab 30 m Tiefe bremst der Boden nicht mehr.</p>
       <p><b>Nicht enthalten:</b> Wirbel hinter Kaps und Molen, direkte Windströmung, Wellen. Die Rechnung ist nicht überprüft, auch die Annahme, dass die Strömung von draußen in die Bucht hineinreicht.</p>
       <p><b>„Nach“:</b> Bei der Strömung steht, wohin das Wasser fließt (beim Wind, woher er kommt).</p>
     </small></details>
-    <small id="cStatus"></small><br><button type="button" id="cReload">Neu laden</button>
-    <p><small>Radardaten: <a href="https://www.icatmar.cat" target="_blank" rel="noopener">ICATMAR</a> (CC BY 4.0)</small></p>
+    <small id="cStatus"></small><br><button type="button" id="cReload" class="live">Neu laden</button>
+    <p class="live"><small>Radardaten: <a href="https://www.icatmar.cat" target="_blank" rel="noopener">ICATMAR</a> (CC BY 4.0)</small></p>
   </section>
 
   <section data-pane="course" hidden>

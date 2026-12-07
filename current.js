@@ -14,11 +14,12 @@ const CLASSES = [[0.25, '#174a8c', 'unter 25 %'], [0.5, '#2a78d6', '25–50 %'],
 const CAUSES = [['#eda100', 'bremst: flaches Wasser'], ['#6250d6', 'bremst: Küstenform / Strömungsschatten'],
   ['#e34948', 'schneller: wird vorbeigedrückt'], ['#d9d8d4', 'etwa wie draußen']];
 // Anteil der Tiefe allein: bei gleichem Antrieb waechst die Geschwindigkeit mit der Wurzel der Tiefe
-const depthShare = (depth, hmax) => Math.sqrt(Math.min(hmax, Math.max(1, depth)) / hmax);
-function cause(factor, depth, hmax) {
+// base = Tiefe der Bezugsstelle (ohne Angabe: hmax, ab dort bremst der Boden nicht mehr)
+const depthShare = (depth, hmax, base = hmax) => Math.sqrt(Math.min(hmax, Math.max(1, depth)) / base);
+function cause(factor, depth, hmax, base) {
   if (factor > 1.1) return 2;
   if (factor >= 0.9) return 3;
-  const byDepth = depthShare(depth, hmax), byShape = factor / byDepth; // factor = byDepth * byShape
+  const byDepth = depthShare(depth, hmax, base), byShape = factor / byDepth; // factor = byDepth * byShape
   return byDepth <= byShape ? 0 : 1;
 }
 const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -39,6 +40,11 @@ export async function initCurrent({ world, meta, z, site }) {
   const response = await fetch(`data/${site.id}/current.json`, { cache: 'no-store' });
   if (!response.ok) return null;
   const index = await response.json();
+  // live: Radarmessung und Prognose (Palamos). Sonst gibt man Richtung und Staerke selbst vor.
+  const live = index.live ?? true;
+  const OUT = live ? 'draußen' : 'in der Rinne';
+  for (const el of document.querySelectorAll('#curContent .live')) el.hidden = !live;
+  $('cStrengthRow').hidden = live;
 
   const { width: W, height: H, res, corners: { nw, ne, sw } } = meta;
   const halfX = meta.width * meta.res / 2, halfY = meta.height * meta.res / 2;
@@ -48,7 +54,7 @@ export async function initCurrent({ world, meta, z, site }) {
     const col = Math.round(x / res + (W - 1) / 2), row = Math.round((H - 1) / 2 - y / res);
     return col < 0 || row < 0 || col >= W || row >= H ? null : Math.max(0, -z[row * W + col]);
   };
-  const eastEnd = toX(BOX.lon[1]);
+  const eastEnd = live ? toX(BOX.lon[1]) : meta.width * meta.res / 2;
   const clock = new Intl.DateTimeFormat('de-DE', { timeZone: site.timezone, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
   // Benannte Orte aus OpenStreetMap, um Ursachen beim Namen zu nennen (optional)
@@ -105,13 +111,15 @@ export async function initCurrent({ world, meta, z, site }) {
 
   function depthReason(x, y, depth, share) {
     const { mean } = around(x, y);
-    const formula = `Wurzel aus ${Math.min(depth, index.hmax).toFixed(0)}/${index.hmax} = ${share.toFixed(2).replace('.', ',')}`;
+    const base = index.ref_depth ?? index.hmax;
+    const formula = `Wurzel aus ${Math.min(depth, index.hmax).toFixed(0)}/${base.toFixed(0)} = ${share.toFixed(2).replace('.', ',')}`;
     const shore = [0, 45, 90, 135, 180, 225, 270, 315].map((b) => landTowards(x, y, b, 20, 1500)).filter(Boolean).sort((a, b) => a.dist - b.dist)[0];
     const name = nameAt(x, y, 300);
     let place = '';
     if (mean && depth < mean * 0.65 && mean - depth > 4) place = ` Hier liegt eine <b>Untiefe</b>: ${depth.toFixed(0)} m, ringsum im Mittel ${mean.toFixed(0)} m${name ? ` (bei ${name})` : ''}.`;
     else if (shore && shore.dist < 600) place = ` Es wird zum Ufer hin flach: ${what(shore)} liegt ${metres(shore.dist)} Richtung ${compass(shore.bearing)}.`;
-    return `Nur ${depth.toFixed(0)} m Wasser, ab ${index.hmax} m würde der Boden die Oberfläche nicht mehr bremsen (${formula}).${place}`;
+    const compare = live ? `ab ${index.hmax} m würde der Boden die Oberfläche nicht mehr bremsen` : `an der Bezugsstelle in der Rinne sind es ${base.toFixed(0)} m`;
+    return `Nur ${depth.toFixed(0)} m Wasser, ${compare} (${formula}).${place}`;
   }
 
   function shapeReason(x, y, byShape) {
@@ -161,7 +169,7 @@ export async function initCurrent({ world, meta, z, site }) {
     return plate;
   })();
   const offshore = new THREE.Group();
-  offshore.add(sea, label);
+  if (live) offshore.add(sea, label);
   offshore.visible = false;
   group.add(offshore);
 
@@ -295,7 +303,7 @@ export async function initCurrent({ world, meta, z, site }) {
       const f = p.factor[k];
       if (f < 0) continue;
       if ($('cMap').value === 'cause') {
-        const n = cause(f, cellDepth(k), index.hmax);
+        const n = cause(f, cellDepth(k), index.hmax, index.ref_depth);
         image.data.set([...rgb(CAUSES[n][0]), n === 3 ? 90 : 215], k * 4);
       } else {
         const n = CLASSES.findIndex(([limit]) => f < limit);
@@ -309,14 +317,17 @@ export async function initCurrent({ world, meta, z, site }) {
   const legend = () => {
     const kind = $('cMap').value;
     const colors = kind === 'cause' ? CAUSES.map(([c, text]) => swatch(c, text)) : kind === 'speed' ? CLASSES.map(([, c, text]) => swatch(c, text)) : [];
-    $('cLegend').innerHTML = colors.join(' ') + '<br><span>Linien: </span>' + SPEED.map(([v, c]) => `<span style="white-space:nowrap"><span class="sw" style="background:${c}"></span>${v}</span>`).join(' ') + ' m/min';
+    $('cLegend').innerHTML = colors.join(' ').replace('wie draußen', live ? 'wie draußen' : 'wie in der Rinne') + '<br><span>Linien: </span>' + SPEED.map(([v, c]) => `<span style="white-space:nowrap"><span class="sw" style="background:${c}"></span>${v}</span>`).join(' ') + ' m/min';
   };
   legend();
 
   // ---------------------------------------------------------------- Ablauf
   let history = [], drive = null, current = null, clicked = null;
   let forecast = [], when = null, shown = '', run = 0;
-  $('cSource').innerHTML = '<option value="auto">nach Zeitregler (Radar, später Prognose)</option>'
+  if (!live) for (const o of $('cMap').options) o.textContent = o.textContent.replace('von draußen', 'der Rinne');
+  $('cSource').innerHTML = !live
+    ? index.cases.map((c) => `<option value="${c.dir}">${c.name ?? `nach ${COMPASS[Math.round(c.dir / 22.5) % 16]}`}</option>`).join('') + '<option value="off">kein Strom</option>'
+    : '<option value="auto">nach Zeitregler (Radar, später Prognose)</option>'
     + '<option value="radar">letzte Radarmessung</option><option value="forecast">Prognose zum Zeitregler</option>'
     + [0, 45, 90, 135, 180, 225, 270, 315].map((d) => `<option value="${d}">Annahme: 15 m/min nach ${COMPASS[d / 22.5]}</option>`).join('');
 
@@ -349,17 +360,18 @@ export async function initCurrent({ world, meta, z, site }) {
     }
     const f = field(clicked.x, clicked.y);
     if (!f) { $('cLocal').textContent = 'Hier ist Land oder keine Rechnung.'; return; }
-    const byDepth = depthShare(f.depth, index.hmax), byShape = f.factor / byDepth;
+    const byDepth = depthShare(f.depth, index.hmax, index.ref_depth), byShape = f.factor / byDepth;
     const percent = (v) => `${v >= 1 ? '+' : '−'}${Math.abs(Math.round((v - 1) * 100))} %`;
     const factorText = (v) => v.toFixed(2).replace('.', ',');
     const reasons = [];
+    if (byDepth > 1.03) reasons.push(`<li><b>Tiefe ${percent(byDepth)}.</b> Hier sind es ${f.depth.toFixed(0)} m, mehr als an der Bezugsstelle (${index.ref_depth.toFixed(0)} m): weniger Bodenreibung.</li>`);
     if (byDepth < 0.97) reasons.push(`<li><b>Tiefe ${percent(byDepth)}.</b> ${depthReason(clicked.x, clicked.y, f.depth, byDepth)}</li>`);
     if (Math.abs(byShape - 1) > 0.03) reasons.push(`<li><b>Küstenform ${percent(byShape)}.</b> ${shapeReason(clicked.x, clicked.y, byShape)}</li>`);
     const turned = Math.abs(f.turn) >= 8
-      ? `<li><b>Richtung ${Math.abs(f.turn).toFixed(0)}° nach ${f.turn > 0 ? 'rechts' : 'links'} gedreht:</b> draußen nach ${compass(drive.dir)}, hier nach ${compass(f.dir)}, weil das Wasser entlang von Küste und Tiefenlinien ausweicht.</li>` : '';
+      ? `<li><b>Richtung ${Math.abs(f.turn).toFixed(0)}° nach ${f.turn > 0 ? 'rechts' : 'links'} gedreht:</b> ${OUT} nach ${compass(drive.dir)}, hier nach ${compass(f.dir)}, weil das Wasser entlang von Küste und Tiefenlinien ausweicht.</li>` : '';
     const title = f.factor < 0.97 ? 'Warum weniger?' : f.factor > 1.03 ? 'Warum mehr?' : 'Warum etwa gleich viel?';
-    $('cLocal').innerHTML = `Am Klickpunkt: <b>${speed(f.speed)} nach ${toward((f.dir + 360) % 360)}</b><br><small>${Math.round(f.factor * 100)} % der Strömung draußen · Tiefe ${f.depth.toFixed(0)} m</small>`
-      + `<div class="why"><b>${title}</b><br><small>Draußen ${speed(drive.speed)} × Tiefe ${factorText(byDepth)} × Küstenform ${factorText(byShape)} = ${speed(f.speed)}</small>`
+    $('cLocal').innerHTML = `Am Klickpunkt: <b>${speed(f.speed)} nach ${toward((f.dir + 360) % 360)}</b><br><small>${Math.round(f.factor * 100)} % der Strömung ${OUT} · Tiefe ${f.depth.toFixed(0)} m</small>`
+      + `<div class="why"><b>${title}</b><br><small>${live ? 'Draußen' : 'In der Rinne'} ${speed(drive.speed)} × Tiefe ${factorText(byDepth)} × Küstenform ${factorText(byShape)} = ${speed(f.speed)}</small>`
       + `<ul style="margin:4px 0;padding-left:18px">${reasons.join('') || '<li>Weder Tiefe noch Küstenform ändern hier viel.</li>'}${turned}</ul>`
       + '<small>Die Zahlen stammen aus der Rechnung. Welches Hindernis genannt wird, leite ich aus der Lage ab.</small></div>';
   }
@@ -368,6 +380,7 @@ export async function initCurrent({ world, meta, z, site }) {
   // Welcher Wert treibt die Bucht an? Haengt von der Auswahl und vom Zeitregler ab.
   function choose() {
     const source = $('cSource').value, latest = history.at(-1) ?? null, time = when ?? Date.now();
+    if (!live) return { kind: 'assumed', value: source === 'off' ? null : { speed: Math.max(1, +$('cStrength').value || 15) / MPM, dir: +source, cells: null } };
     if (source === 'radar') return { kind: 'radar', value: latest };
     if (source === 'forecast') return { kind: 'forecast', value: forecastAt(time), time };
     if (source === 'auto') {
@@ -393,16 +406,18 @@ export async function initCurrent({ world, meta, z, site }) {
 
   async function update() {
     const pick = choose(), value = pick.value, ticket = ++run;
-    const key = `${pick.kind}/${value ? +value.time || value.dir : 'none'}/${pick.missing ? pick.time : ''}`;
-    $('cCheck').innerHTML = forecast.length ? check() : 'Keine Prognose verfügbar.';
-    chart();
+    const key = `${pick.kind}/${value ? +value.time || `${value.dir}/${value.speed}` : 'none'}/${pick.missing ? pick.time : ''}`;
+    if (live) {
+      $('cCheck').innerHTML = forecast.length ? check() : 'Keine Prognose verfügbar.';
+      chart();
+    }
     if (key === shown) return false;
     if (!value) {
       shown = key;
-      const text = pick.kind === 'forecast' ? 'Keine Prognose für diesen Zeitpunkt' : 'Keine Radarmessung verfügbar';
+      const text = !live ? 'Ohne Strömung' : pick.kind === 'forecast' ? 'Keine Prognose für diesen Zeitpunkt' : 'Keine Radarmessung verfügbar';
       $('cTime').textContent = text;
       $('radarBadge').textContent = text;
-      $('cValue').textContent = 'Wähle unten eine andere Quelle oder eine Annahme.';
+      $('cValue').textContent = live ? 'Wähle unten eine andere Quelle oder eine Annahme.' : 'Wähle unten eine Richtung.';
       drive = null; current = null; lines.visible = map.visible = false;
       return true;
     }
@@ -428,7 +443,7 @@ export async function initCurrent({ world, meta, z, site }) {
     } else {
       $('cTime').textContent = 'Annahme, keine Messung';
       $('radarBadge').innerHTML = `<b>Annahme, keine Messung:</b> ${out}`;
-      $('cValue').innerHTML = `Draußen: <b>${out}</b>`;
+      $('cValue').innerHTML = `${live ? 'Draußen' : 'In der Rinne'}: <b>${out}</b>`;
     }
     const mismatch = Math.abs(((current.dir - drive.dir + 540) % 360) - 180);
     if (mismatch > 25) {
@@ -469,6 +484,11 @@ export async function initCurrent({ world, meta, z, site }) {
   let loading = null;
   const listeners = [];
   async function refresh() {
+    if (!live) {
+      $('cStatus').textContent = 'Richtung und Stärke gibst du vor; die Verteilung ist gerechnet.';
+      shown = '';
+      return refreshView();
+    }
     $('cStatus').textContent = 'Lade Radarmessung und Prognose …';
     const [radar, model] = await Promise.allSettled([loadRadar(), loadForecast()]);
     history = radar.status === 'fulfilled' ? radar.value : [];
@@ -481,6 +501,10 @@ export async function initCurrent({ world, meta, z, site }) {
     await refreshView();
   }
   $('cSource').onchange = refreshView;
+  $('cStrength').onchange = refreshView;
+  for (const b of document.querySelectorAll('[data-flow]')) {
+    b.onclick = () => { $('cStrength').value = Math.max(1, Math.min(90, (+$('cStrength').value || 15) + +b.dataset.flow)); refreshView(); };
+  }
   $('cLines').onchange = (e) => { lines.visible = e.target.checked && !!drive; };
   $('cMap').onchange = () => {
     legend();
@@ -497,7 +521,7 @@ export async function initCurrent({ world, meta, z, site }) {
       if (visible) loading ??= refresh(); // erst beim ersten Oeffnen abrufen
     },
     // ---- fuer den Kursplaner: Stroemung in m/min und wohin
-    ensure() { return (loading ??= refresh()); },
+    ensure() { return live ? (loading ??= refresh()) : Promise.resolve(loading); },
     // Zeitpunkt des Zeitreglers (ms)
     setTime(time) {
       if (time === when) return;
@@ -506,7 +530,7 @@ export async function initCurrent({ world, meta, z, site }) {
     },
     label() {
       if (!drive) return 'keine Strömungsdaten';
-      if (!drive.time) return 'Strom: Annahme';
+      if (!drive.time) return `Strom: Annahme ${speed(drive.speed)} nach ${compass(drive.dir)}`;
       return `Strom: ${drive.cells ? 'Radar' : 'Prognose'} ${clock.format(drive.time)} Uhr`;
     },
     onUpdate(f) { listeners.push(f); },

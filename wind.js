@@ -749,7 +749,7 @@ export async function initWind(ctx) {
       }
       t = Math.max(start, Math.min(t || start, end()));
       Object.assign($('wSlider'), { min: start, max: end(), value: t });
-      $('wStatus').textContent = `Abgerufen ${fmtTime.format(Date.now())} (Ortszeit Spanien)`;
+      $('wStatus').textContent = `Abgerufen ${fmtTime.format(Date.now())} (Ortszeit)`;
       draw();
     } catch (err) {
       $('wStatus').textContent = `Wetterdaten nicht geladen: ${err.message}`;
