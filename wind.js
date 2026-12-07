@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { WIND, blend } from './windfarben.js';
 import { weather } from './wetter.js';
+import { modelBoxes } from './modellinfo.js';
 
 // Modelle, Zeitzone und Zeitformate stammen aus der Konfiguration des Reviers (siehe configure)
 let MODELS = [], ZONE = 'UTC', fmtTime, fmtDay, fmtHour;
@@ -611,6 +612,7 @@ export async function initWind(ctx) {
   const lastHour = (m) => data[m][0].reduce((last, v, i) => (v ? i : last), -1);
 
   $('wModel').innerHTML = MODELS.map((m, i) => `<option value="${i}">${m.name} (${m.grid})</option>`).join('');
+  $('wModels').innerHTML = modelBoxes(ctx.site.id, ctx.site.name, MODELS);
 
   let drawn = '';
   // Farbleiste auf der Karte, solange Windfarben (Flaeche oder Linien) oder Unruhe zu sehen sind

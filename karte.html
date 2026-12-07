@@ -107,6 +107,8 @@
     #windScale { top: 62px; left: 8px; right: auto; transform: none; width: 230px; padding: 6px 9px; }
     #moveBar { top: 62px; left: 8px; right: 8px; transform: none; justify-content: space-between; white-space: normal; }
   }
+  .mbox { margin: 5px 0; padding: 6px 8px; background: #16232e0d; border-radius: 8px; }
+  .mnote { color: #5a6a78; }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js" } }
@@ -140,6 +142,7 @@
     <div id="wAgree"></div>
     <div><small id="wPlace"></small></div>
     <table id="wTable"></table>
+    <details><summary><small>ⓘ Über die Wettermodelle</small></summary><small id="wModels"></small></details>
     <label><select id="wDays"><option value="3">3 Tage</option><option value="7">7 Tage</option></select> Verlauf: oben kn, unten Richtung</label>
     <svg id="wChart"></svg>
     <details open><summary>Darstellung auf der Karte</summary>

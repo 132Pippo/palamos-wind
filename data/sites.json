@@ -129,10 +129,10 @@
     {
      "id": "knmi_harmonie_arome_europe",
      "name": "HARMONIE KNMI",
-     "grid": "2 km",
-     "km": 2.5,
+     "grid": "5,5 km",
+     "km": 5.5,
      "color": "#eda100",
-     "fine": true
+     "fine": false
     },
     {
      "id": "ecmwf_ifs",
@@ -184,10 +184,10 @@
     {
      "id": "knmi_harmonie_arome_europe",
      "name": "HARMONIE KNMI",
-     "grid": "2 km",
-     "km": 2.5,
+     "grid": "5,5 km",
+     "km": 5.5,
      "color": "#eda100",
-     "fine": true
+     "fine": false
     },
     {
      "id": "ecmwf_ifs",

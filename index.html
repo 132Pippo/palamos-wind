@@ -62,6 +62,10 @@
   footer a.button { background: var(--accent); color: #fff; font-weight: 600; }
   #error { padding: 20px; }
   @media (min-width: 900px) { :root { --w: 50px; --head: 104px; } }
+  dialog#info { border: 1px solid var(--edge); border-radius: 12px; padding: 14px 16px; max-width: min(560px, 94vw); max-height: 82vh; color: var(--text); }
+  dialog#info::backdrop { background: #16232e66; }
+  .mbox { margin: 0 0 8px; padding: 8px 10px; background: #16232e0d; border-radius: 8px; }
+  .mnote { color: var(--dim); font-size: 13px; }
 </style>
 </head>
 <body>
@@ -77,6 +81,7 @@
   <small id="source">Modellwerte ohne Gewähr, nicht zur Navigation.</small>
   <a class="button" id="goto" href="karte.html">3D-Karte →</a>
 </footer>
+<dialog id="info"><div id="infoText"></div><form method="dialog"><button type="submit">Schließen</button></form></dialog>
 <script type="module" src="uebersicht.js"></script>
 </body>
 </html>

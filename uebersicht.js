@@ -2,6 +2,7 @@
 import { loadRadar, loadForecast } from './icatmar.js';
 import { WIND, blend } from './windfarben.js';
 import { weather } from './wetter.js';
+import { modelBoxes } from './modellinfo.js';
 
 const $ = (id) => document.getElementById(id);
 const PLACE = {                       // Abfragepunkt auf dem Wasser
@@ -13,7 +14,7 @@ const PLACE = {                       // Abfragepunkt auf dem Wasser
   torbole: { lat: 45.858, lon: 10.866, cell: 'nearest', marine: null },
 };
 // zusaetzlich zu den feinen Modellen des Reviers: Modelle, die weiter als eine Woche reichen
-const LONG = [{ id: 'gfs_seamless', name: 'GFS', grid: '13 km', color: '#d64545' }, { id: 'icon_global', name: 'ICON glob.', grid: '11 km', color: '#7c4dff' }];
+const LONG = [{ id: 'gfs_seamless', name: 'GFS', grid: '13 km', color: '#d64545' }, { id: 'icon_global', name: 'ICON glob.', grid: '13 km', color: '#7c4dff' }];
 const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 const MPM = 1852 / 60;                // kn -> m/min
 const TEMP = [[-5, [122, 170, 230]], [5, [172, 214, 224]], [12, [245, 224, 112]], [20, [245, 192, 78]], [28, [238, 138, 74]], [36, [214, 80, 72]]];
@@ -283,11 +284,24 @@ async function main() {
     button.setAttribute('aria-pressed', String(m === state.model));
     button.onclick = () => {
       state.model = m;
-      for (const b of $('models').children) b.setAttribute('aria-pressed', String(b === button));
+      for (const b of $('models').children) if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', String(b === button));
       if (data) render();
     };
     $('models').appendChild(button);
   });
+
+  const about = document.createElement('button');
+  about.type = 'button';
+  about.textContent = 'ⓘ Info';
+  about.title = 'Über die Wettermodelle';
+  // im Modellvergleich alle Boxen, sonst die des gewaehlten Modells
+  about.onclick = () => {
+    $('infoText').innerHTML = modelBoxes(site.id, site.name, state.model < 0 ? models : [models[state.model]]);
+    $('info').showModal();
+    $('info').scrollTop = 0;
+  };
+  $('models').appendChild(about);
+  $('info').onclick = (e) => { if (e.target === $('info')) $('info').close(); };
 
   await load();
   render();
