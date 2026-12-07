@@ -1,6 +1,7 @@
-// Windfarben (Knoten) nach der Vorlage des Nutzers; dieselben in Uebersicht und 3D-Karte
-export const WIND = [[0, [62, 88, 150]], [1, [62, 148, 150]], [3, [42, 127, 132]], [7, [111, 227, 164]], [10, [84, 214, 42]], [15, [48, 214, 40]],
-  [21, [236, 227, 28]], [27, [213, 78, 40]], [35, [169, 62, 90]], [42, [137, 50, 120]], [50, [105, 37, 148]], [65, [0, 0, 255]]];
+// Windfarben (Knoten), dieselben in Uebersicht und 3D-Karte: etwa alle 3 bis 5 kn ein eigener Farbton,
+// von kuehl nach warm: hellblau, tuerkis (8), gruen (11), gelb (14), orange (18), rot (23), violett (28+)
+export const WIND = [[0, [225, 232, 240]], [5, [140, 200, 240]], [8, [50, 180, 200]], [11, [60, 190, 80]], [14, [240, 225, 40]],
+  [18, [245, 150, 30]], [23, [220, 50, 40]], [28, [160, 40, 110]], [35, [110, 40, 150]], [65, [40, 20, 90]]];
 
 // Farbe [r, g, b] zwischen den Stuetzstellen einer Skala
 export function blend(stops, v) {

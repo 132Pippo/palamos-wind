@@ -91,7 +91,7 @@ const name = (m) => `<span class="dot" style="background:${models[m].color}"></s
 function body() {
   const list = shown(), single = state.model >= 0, d = data.models;
   // helle Schrift auf den dunklen Enden der Skala
-  const wind = (v) => (v == null ? none : { html: fixed(v), bg: color(WIND, v), cls: v < 4 || v >= 26 ? 'val light' : 'val' });
+  const wind = (v) => (v == null ? none : { html: fixed(v), bg: color(WIND, v), cls: v >= 21 ? 'val light' : 'val' });       // helle Schrift nur auf Rot und Violett
   let out = section('Wind in Knoten');
   if (single) {
     out += row('Wind', (i) => wind(d[state.model].speed[i]));

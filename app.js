@@ -5,6 +5,7 @@ import { initCurrent } from './current.js';
 import { initCourse } from './course.js';
 import { initAreas } from './areas.js';
 import { initRivers } from './fluesse.js';
+import { initGestures } from './gesten.js';
 
 const $ = (id) => document.getElementById(id);
 let base = 'data/';
@@ -83,8 +84,13 @@ async function main() {
   camera.up.set(0, 0, 1);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.maxPolarAngle = Math.PI * 0.49;
-  // Verschieben auch ohne rechte Taste (Browser-Mausgesten): Mausrad druecken, Umschalt+Ziehen, Pfeiltasten
-  controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+  controls.zoomToCursor = true;     // dorthin zoomen, wo der Zeiger ist
+  controls.minDistance = 80;
+  // Wie bei Google Maps: links bzw. ein Finger verschiebt; Mausrad gedrueckt, rechts oder Umschalt+links dreht und kippt
+  controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
+  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: null };      // zwei Finger: siehe gesten.js
+  controls.screenSpacePanning = false;                          // ueber die Karte schieben, nicht in die Luft
+  initGestures({ dom: renderer.domElement, camera, controls });
   controls.keyPanSpeed = 40;
   controls.listenToKeyEvents(window);
   // Pfeiltasten in Reglern und Auswahllisten sollen nicht zusaetzlich die Karte verschieben
@@ -189,6 +195,29 @@ async function main() {
   $('buildings').onchange = (e) => { houses.visible = e.target.checked; };
   $('canopy').onchange = (e) => applySurface(e.target.checked);
 
+  // Dreh- und Schiebepunkt auf das Gelaende legen, auf das man gerade schaut. Sonst richtet sich das Tempo
+  // beim Verschieben nach einem Punkt in der Kartenmitte, und herangezoomt kommt man kaum vom Fleck.
+  const groundAt = (x, y) => {
+    const col = Math.round(x / res + (W - 1) / 2), row = Math.round((H - 1) / 2 - y / res);
+    return col < 0 || row < 0 || col >= W || row >= H ? 0 : Math.max(0, z[row * W + col]) * world.scale.z;
+  };
+  const gaze = new THREE.Vector3(), probe = new THREE.Vector3();
+  function anchor() {
+    if (!controls.enableRotate) return;               // beim Versetzen der Bahn haengt die Bahn am Drehpunkt
+    camera.getWorldDirection(gaze);
+    if (gaze.z > -0.02) return;                       // flach zum Horizont: so lassen
+    const far = Math.min((camera.position.z + 50) / -gaze.z, 80000);
+    for (let r = 20; r <= far; r += Math.max(15, r * 0.01)) {   // Strahl entlang der Blickrichtung abschreiten
+      probe.copy(camera.position).addScaledVector(gaze, r);
+      if (probe.z <= groundAt(probe.x, probe.y)) {
+        if (r >= controls.minDistance) controls.target.copy(probe);   // liegt auf der Blickachse: Bild bleibt gleich
+        return;
+      }
+    }
+  }
+  controls.addEventListener('start', anchor);
+  controls.addEventListener('end', anchor);
+
   const view = (top) => {
     controls.target.set(0, 0, 0);
     const d = Math.max(sizeX / Math.max(camera.aspect, 0.95), sizeY) * 1.45; // im Hochformat Raender anschneiden
@@ -276,7 +305,7 @@ async function main() {
   marker.visible = false;
   scene.add(marker);
   let down = null;
-  renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('pointerdown', (e) => { down = e.isPrimary ? [e.clientX, e.clientY] : null; });
   renderer.domElement.addEventListener('pointerup', (e) => {
     if (!down || e.button !== 0 || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
     ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
@@ -303,8 +332,11 @@ async function main() {
     const what = z[i] < 0 ? (meta.hasDepth ? `Wassertiefe <b>${(-z[i]).toFixed(1)} m</b>` : '<b>Wasserfläche</b> (Tiefe nicht modelliert)')
       : `Höhe <b>${z[i].toFixed(1)} m</b>${meta.waterKind === 'lake' ? ' über dem Seespiegel' : ''}`;
     const veg = canopy[i] > 1.5 ? `<br>Bewuchs ca. ${canopy[i].toFixed(0)} m hoch` : '';
+    // Wind an der angetippten Stelle, genau wie in der gewaehlten Ansicht
+    const air = layer === 'wind' && z[i] < 0 && wind?.ready() ? wind.at(hit.point.x, hit.point.y) : null;
+    const blow = air ? `Wind <b>${air.speed.toFixed(1).replace('.', ',')} kn</b> aus ${Math.round((air.dir + 360) % 360)}°<br>` : '';
     $('info').classList.add('filled');
-    $('info').innerHTML = `${what}${veg}<br>${mix(1).toFixed(5)}° N, ${mix(0).toFixed(5)}° O<br><small>Quelle: ${meta.sources[source[i]]}</small>`;
+    $('info').innerHTML = `${blow}${what}${veg}<br>${mix(1).toFixed(5)}° N, ${mix(0).toFixed(5)}° O<br><small>Quelle: ${meta.sources[source[i]]}</small>`;
   });
 
   $('info').onclick = () => { $('info').classList.remove('filled'); marker.visible = false; }; // antippen schliesst
@@ -314,6 +346,7 @@ async function main() {
   });
   renderer.setAnimationLoop(() => {
     controls.update();
+    camera.position.z = Math.max(camera.position.z, groundAt(camera.position.x, camera.position.y) + 40); // nicht in Berge hinein
     $('needle').setAttribute('transform', `rotate(${controls.getAzimuthalAngle() * 180 / Math.PI})`);
     renderer.render(scene, camera);
   });

@@ -516,7 +516,7 @@ export async function initWind(ctx) {
   let mode = 'raw', clicked = null, mapKind = '', byTurn = false, boost = 1;
   $('wBoost').closest('label').hidden = !cases.length;
   $('wLineColor').closest('label').hidden = !cases.length;
-  const SCALE = [0, 3, 7, 10, 15, 21, 27, 35];
+  const SCALE = [0, 5, 8, 11, 14, 18, 23, 28, 35];
   const speedScale = () => `<div class="bar" style="background:linear-gradient(90deg,${SCALE.map((v, i) => `rgb(${blend(WIND, v)}) ${i / (SCALE.length - 1) * 100}%`)})"></div>`
     + `<div class="ticks">${SCALE.map((v) => `<span>${v}</span>`).join('')}</div>`;
   if (!cases.length) for (const o of [...$('wMap').options]) if (o.value === 'turn' || o.value === 'factor') o.remove();
