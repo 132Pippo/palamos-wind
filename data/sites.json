@@ -255,11 +255,21 @@
    ],
    "attribution": [
     "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
-    "Seefläche, Wald, Flüsse: © OpenStreetMap-Mitwirkende (ODbL)."
+    "Seefläche, Wald, Flüsse: © OpenStreetMap-Mitwirkende (ODbL).",
+    "Messwerte: <a href=\"https://www.meteotrentino.it\" target=\"_blank\" rel=\"noopener\">Meteotrentino</a>, Provinz Trient (CC BY 4.0)."
    ],
    "waterKind": "lake",
    "hasDepth": false,
-   "exaggeration": 1
+   "exaggeration": 1,
+   "station": {
+    "code": "T0193",
+    "name": "Torbole (Belvedere)",
+    "lat": 45.870095,
+    "lon": 10.877355,
+    "provider": "meteotrentino",
+    "credit": "Meteotrentino (CC BY 4.0)",
+    "url": "https://www.meteotrentino.it"
+   }
   },
   {
    "id": "warnemuende",
@@ -303,7 +313,8 @@
    "attribution": [
     "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
     "Wassertiefe: <a href=\"https://www.geoseaportal.de\" target=\"_blank\" rel=\"noopener\">© Bundesamt für Seeschifffahrt und Hydrographie (BSH)</a>, 50-m-Raster, GeoNutzV, Daten geändert; Lücken aus <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>.",
-    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
+    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL).",
+    "Messwerte: <a href=\"https://www.dwd.de\" target=\"_blank\" rel=\"noopener\">Deutscher Wetterdienst</a> über <a href=\"https://brightsky.dev\" target=\"_blank\" rel=\"noopener\">Bright Sky</a> (CC BY 4.0)."
    ],
    "waterKind": "sea",
    "hasDepth": true,
@@ -381,6 +392,15 @@
       "color": "#222222"
      }
     ]
+   },
+   "station": {
+    "provider": "dwd",
+    "code": "04271",
+    "name": "Warnemünde (DWD)",
+    "lat": 54.1803,
+    "lon": 12.0808,
+    "credit": "Deutscher Wetterdienst über Bright Sky (CC BY 4.0)",
+    "url": "https://brightsky.dev"
    }
   }
  ]

@@ -66,6 +66,10 @@
   dialog#info::backdrop { background: #16232e66; }
   .mbox { margin: 0 0 8px; padding: 8px 10px; background: #16232e0d; border-radius: 8px; }
   .mnote { color: var(--dim); font-size: 13px; }
+  #station { padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  #station summary { cursor: pointer; }
+  #station .seg button { font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--text); margin: 4px 4px 4px 0; }
+  #station .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 </style>
 </head>
 <body>
@@ -76,6 +80,7 @@
 <div class="strip" id="models" role="group" aria-label="Wettermodell"></div>
 <div class="strip" id="days" role="group" aria-label="Tag"></div>
 <div id="now"></div>
+<div id="station" hidden></div>
 <div id="scroll"><div id="error">Lade Wettermodelle …</div></div>
 <footer>
   <small id="source">Modellwerte ohne Gewähr, nicht zur Navigation.</small>

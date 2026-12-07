@@ -6,6 +6,7 @@ import { initCourse } from './course.js';
 import { initAreas } from './areas.js';
 import { initRivers } from './fluesse.js';
 import { initGestures } from './gesten.js';
+import { initStation } from './stationmarke.js';
 
 const $ = (id) => document.getElementById(id);
 let base = 'data/';
@@ -284,6 +285,7 @@ async function main() {
   fitView();
   initAreas({ scene, meta, site });
   initRivers({ world, site }).catch((e) => console.error(e));
+  initStation({ scene, world, meta, z, site }).catch((e) => console.error(e));
   let course = null;
   const windReady = initWind({ world, meta, z, canopy, site }).then((w) => { wind = w; wind.setVisible(layer === 'wind'); }).catch((e) => console.error(e));
   const currentReady = initCurrent({ world, meta, z, site }).then((c) => { current = c; $('tabCurrent').hidden = !c; }).catch((e) => console.error(e));

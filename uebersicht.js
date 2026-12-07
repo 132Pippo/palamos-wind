@@ -3,6 +3,7 @@ import { loadRadar, loadForecast } from './icatmar.js';
 import { WIND, blend } from './windfarben.js';
 import { weather } from './wetter.js';
 import { modelBoxes } from './modellinfo.js';
+import { loadStation, stationLine, stationChart } from './station.js';
 
 const $ = (id) => document.getElementById(id);
 const PLACE = {                       // Abfragepunkt auf dem Wasser
@@ -91,8 +92,10 @@ const name = (m) => `<span class="dot" style="background:${models[m].color}"></s
 
 function body() {
   const list = shown(), single = state.model >= 0, d = data.models;
-  // helle Schrift auf den dunklen Enden der Skala
-  const wind = (v) => (v == null ? none : { html: fixed(v), bg: color(WIND, v), cls: v >= 21 ? 'val light' : 'val' });       // helle Schrift nur auf Rot und Violett
+  // Zahlen immer schwarz; damit sie auf Rot und Violett lesbar bleiben, werden diese Felder etwas aufgehellt
+  const light = (v) => Math.min(0.45, Math.max(0, v - 20) / 20);
+  const tint = (v) => `rgb(${blend(WIND, v).map((c) => Math.round(c + (255 - c) * light(v)))})`;
+  const wind = (v) => (v == null ? none : { html: fixed(v), bg: tint(v), cls: 'val' });
   let out = section('Wind in Knoten');
   if (single) {
     out += row('Wind', (i) => wind(d[state.model].speed[i]));
@@ -252,6 +255,31 @@ $('scroll').addEventListener('click', (e) => {
   if (cell) select(+cell.dataset.c);
 });
 
+// Messwerte der Station: letzter Wert, Verlauf zum Aufklappen
+async function showStation() {
+  const box = $('station');
+  box.hidden = false;
+  box.textContent = `Lade Station ${site.station.name} …`;
+  try {
+    const rows = await loadStation(site.station, 48);
+    box.innerHTML = `${stationLine(site.station, rows, site.timezone)}
+      <details><summary>Verlauf (gemessen)</summary>
+        <div class="seg"><button type="button" data-h="48" aria-pressed="true">2 Tage</button><button type="button" data-h="168" aria-pressed="false">7 Tage</button></div>
+        <div id="stationChart">${stationChart(rows, site.timezone)}</div>
+        <small>Oben Wind und Böen (dünn) in Knoten, unten Richtung. Station am Ufer: <a href="${site.station.url}">${site.station.credit}</a>.</small>
+      </details>`;
+    for (const button of box.querySelectorAll('[data-h]')) {
+      button.onclick = async () => {
+        for (const b of box.querySelectorAll('[data-h]')) b.setAttribute('aria-pressed', String(b === button));
+        $('stationChart').innerHTML = stationChart(await loadStation(site.station, +button.dataset.h), site.timezone);
+      };
+    }
+  } catch (e) {
+    console.warn(e);
+    box.textContent = `Station ${site.station.name} zurzeit nicht erreichbar.`;
+  }
+}
+
 async function main() {
   const { sites } = await (await fetch('data/sites.json', { cache: 'no-cache' })).json();
   let saved = null;
@@ -302,6 +330,8 @@ async function main() {
   };
   $('models').appendChild(about);
   $('info').onclick = (e) => { if (e.target === $('info')) $('info').close(); };
+
+  if (site.station) showStation();           // Messwerte kommen auch, wenn die Vorhersage ausfaellt
 
   await load();
   render();
