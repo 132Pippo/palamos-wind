@@ -3,6 +3,8 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { initWind } from './wind.js';
 import { initCurrent } from './current.js';
 import { initCourse } from './course.js';
+import { initAreas } from './areas.js';
+import { initRivers } from './fluesse.js';
 
 const $ = (id) => document.getElementById(id);
 let base = 'data/';
@@ -17,6 +19,8 @@ const DEPTH = [[0, '#d9f6ee'], [2, '#a8e6df'], [5, '#74cfd8'], [10, '#49acd0'], 
 const LAND = [[0, '#e8dcb5'], [3, '#d6cf9f'], [40, '#bdbb85'], [120, '#a99e72'], [300, '#8f7f62']];
 const LAND_LAKE = [[0, '#c5d29a'], [10, '#b1c183'], [50, '#a2a877'], [150, '#8f8a68']]; // Flachland: gruener
 const LAKE_COLOR = '#5f9fc7';
+// Gebirge: gruene Taeler, braune Haenge, grauer Fels, oben hell
+const LAND_ALP = [[0, '#b9c78f'], [150, '#94a870'], [600, '#8a8a62'], [1100, '#93856a'], [1600, '#a8a29a'], [2200, '#e6e4e0']];
 
 function ramp(stops, v) {
   if (v <= stops[0][0]) return new THREE.Color(stops[0][1]);
@@ -139,7 +143,7 @@ async function main() {
       const h = z[i], veg = withCanopy ? canopy[i] : 0;
       pos.setZ(i, h + veg);
       const c = h < 0 ? (meta.hasDepth ? ramp(DEPTH, -h) : new THREE.Color(LAKE_COLOR))
-        : ramp(meta.waterKind === 'lake' ? LAND_LAKE : LAND, h);
+        : ramp(meta.zmax > 600 ? LAND_ALP : meta.waterKind === 'lake' ? LAND_LAKE : LAND, h);
       if (veg > 1.5) c.lerp(green, Math.min(0.9, 0.45 + veg / 25));
       c.toArray(colors, i * 3);
     }
@@ -177,6 +181,7 @@ async function main() {
 
   const setExag = (v) => { world.scale.z = v; $('exVal').textContent = `${v}×`; };
   $('exag').oninput = (e) => setExag(+e.target.value);
+  if (site.exaggeration) $('exag').value = site.exaggeration;     // Bergreviere brauchen weniger
   setExag(+$('exag').value);
   $('contours').onchange = (e) => { uniforms.uContours.value = +e.target.checked; };
   $('quality').onchange = (e) => { uniforms.uQuality.value = +e.target.checked; };
@@ -248,6 +253,8 @@ async function main() {
   }
   new ResizeObserver(fitView).observe(dock);
   fitView();
+  initAreas({ scene, meta, site });
+  initRivers({ world, site }).catch((e) => console.error(e));
   let course = null;
   const windReady = initWind({ world, meta, z, canopy, site }).then((w) => { wind = w; wind.setVisible(layer === 'wind'); }).catch((e) => console.error(e));
   const currentReady = initCurrent({ world, meta, z, site }).then((c) => { current = c; $('tabCurrent').hidden = !c; }).catch((e) => console.error(e));

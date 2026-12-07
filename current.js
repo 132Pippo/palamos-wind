@@ -2,6 +2,7 @@
 // in der Bucht die eigene Rechnung (scripts/06_current.py)
 import * as THREE from 'three';
 import { BOX, loadRadar, loadForecast } from './icatmar.js';
+import { loadDmi } from './dmi.js';
 
 const RADAR_FRESH = 4 * 3600000;    // so lange gilt in "nach Zeitregler" noch die letzte Messung
 const MPM = 1852 / 60;              // kn -> Meter pro Minute (Anzeige)
@@ -40,10 +41,16 @@ export async function initCurrent({ world, meta, z, site }) {
   const response = await fetch(`data/${site.id}/current.json`, { cache: 'no-store' });
   if (!response.ok) return null;
   const index = await response.json();
-  // live: Radarmessung und Prognose (Palamos). Sonst gibt man Richtung und Staerke selbst vor.
+  // live: Werte aus dem Netz. Mit Radar (Palamos) oder nur Prognose an einer Bezugsstelle (DMI).
+  // Sonst gibt man Richtung und Staerke selbst vor.
   const live = index.live ?? true;
-  const OUT = live ? 'draußen' : 'in der Rinne';
+  const dmi = index.forecast ?? null, radar = live && !dmi;
+  const OUT = radar ? 'draußen' : dmi ? 'an der Bezugsstelle' : 'in der Rinne';
+  const OUT_CAP = OUT[0].toUpperCase() + OUT.slice(1);
+  const wie = radar ? 'wie draußen' : dmi ? 'wie an der Bezugsstelle' : 'wie in der Rinne';
   for (const el of document.querySelectorAll('#curContent .live')) el.hidden = !live;
+  for (const el of document.querySelectorAll('#curContent .radar')) el.hidden = !radar;
+  for (const el of document.querySelectorAll('#curContent .dmi')) el.hidden = !dmi;
   $('cStrengthRow').hidden = live;
 
   const { width: W, height: H, res, corners: { nw, ne, sw } } = meta;
@@ -54,7 +61,7 @@ export async function initCurrent({ world, meta, z, site }) {
     const col = Math.round(x / res + (W - 1) / 2), row = Math.round((H - 1) / 2 - y / res);
     return col < 0 || row < 0 || col >= W || row >= H ? null : Math.max(0, -z[row * W + col]);
   };
-  const eastEnd = live ? toX(BOX.lon[1]) : meta.width * meta.res / 2;
+  const eastEnd = radar ? toX(BOX.lon[1]) : meta.width * meta.res / 2;
   const clock = new Intl.DateTimeFormat('de-DE', { timeZone: site.timezone, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
   // Benannte Orte aus OpenStreetMap, um Ursachen beim Namen zu nennen (optional)
@@ -118,7 +125,7 @@ export async function initCurrent({ world, meta, z, site }) {
     let place = '';
     if (mean && depth < mean * 0.65 && mean - depth > 4) place = ` Hier liegt eine <b>Untiefe</b>: ${depth.toFixed(0)} m, ringsum im Mittel ${mean.toFixed(0)} m${name ? ` (bei ${name})` : ''}.`;
     else if (shore && shore.dist < 600) place = ` Es wird zum Ufer hin flach: ${what(shore)} liegt ${metres(shore.dist)} Richtung ${compass(shore.bearing)}.`;
-    const compare = live ? `ab ${index.hmax} m würde der Boden die Oberfläche nicht mehr bremsen` : `an der Bezugsstelle in der Rinne sind es ${base.toFixed(0)} m`;
+    const compare = radar ? `ab ${index.hmax} m würde der Boden die Oberfläche nicht mehr bremsen` : `an der Bezugsstelle sind es ${base.toFixed(0)} m`;
     return `Nur ${depth.toFixed(0)} m Wasser, ${compare} (${formula}).${place}`;
   }
 
@@ -169,7 +176,7 @@ export async function initCurrent({ world, meta, z, site }) {
     return plate;
   })();
   const offshore = new THREE.Group();
-  if (live) offshore.add(sea, label);
+  if (radar) offshore.add(sea, label);
   offshore.visible = false;
   group.add(offshore);
 
@@ -317,19 +324,20 @@ export async function initCurrent({ world, meta, z, site }) {
   const legend = () => {
     const kind = $('cMap').value;
     const colors = kind === 'cause' ? CAUSES.map(([c, text]) => swatch(c, text)) : kind === 'speed' ? CLASSES.map(([, c, text]) => swatch(c, text)) : [];
-    $('cLegend').innerHTML = colors.join(' ').replace('wie draußen', live ? 'wie draußen' : 'wie in der Rinne') + '<br><span>Linien: </span>' + SPEED.map(([v, c]) => `<span style="white-space:nowrap"><span class="sw" style="background:${c}"></span>${v}</span>`).join(' ') + ' m/min';
+    $('cLegend').innerHTML = colors.join(' ').replace('wie draußen', wie) + '<br><span>Linien: </span>' + SPEED.map(([v, c]) => `<span style="white-space:nowrap"><span class="sw" style="background:${c}"></span>${v}</span>`).join(' ') + ' m/min';
   };
   legend();
 
   // ---------------------------------------------------------------- Ablauf
   let history = [], drive = null, current = null, clicked = null;
   let forecast = [], when = null, shown = '', run = 0;
-  if (!live) for (const o of $('cMap').options) o.textContent = o.textContent.replace('von draußen', 'der Rinne');
+  const ASSUMED = dmi ? 10 : 15;          // m/min
+  if (!radar) for (const o of $('cMap').options) o.textContent = o.textContent.replace('von draußen', dmi ? 'der Bezugsstelle' : 'der Rinne');
   $('cSource').innerHTML = !live
     ? index.cases.map((c) => `<option value="${c.dir}">${c.name ?? `nach ${COMPASS[Math.round(c.dir / 22.5) % 16]}`}</option>`).join('') + '<option value="off">kein Strom</option>'
-    : '<option value="auto">nach Zeitregler (Radar, später Prognose)</option>'
-    + '<option value="radar">letzte Radarmessung</option><option value="forecast">Prognose zum Zeitregler</option>'
-    + [0, 45, 90, 135, 180, 225, 270, 315].map((d) => `<option value="${d}">Annahme: 15 m/min nach ${COMPASS[d / 22.5]}</option>`).join('');
+    : (radar ? '<option value="auto">nach Zeitregler (Radar, später Prognose)</option><option value="radar">letzte Radarmessung</option>' : '')
+    + '<option value="forecast">Prognose zum Zeitregler</option>'
+    + [0, 45, 90, 135, 180, 225, 270, 315].map((d) => `<option value="${d}">Annahme: ${ASSUMED} m/min nach ${COMPASS[d / 22.5]}</option>`).join('');
 
   function radarField(x, y) {
     let sum = 0, u = 0, v = 0, nearest = Infinity;
@@ -371,7 +379,7 @@ export async function initCurrent({ world, meta, z, site }) {
       ? `<li><b>Richtung ${Math.abs(f.turn).toFixed(0)}° nach ${f.turn > 0 ? 'rechts' : 'links'} gedreht:</b> ${OUT} nach ${compass(drive.dir)}, hier nach ${compass(f.dir)}, weil das Wasser entlang von Küste und Tiefenlinien ausweicht.</li>` : '';
     const title = f.factor < 0.97 ? 'Warum weniger?' : f.factor > 1.03 ? 'Warum mehr?' : 'Warum etwa gleich viel?';
     $('cLocal').innerHTML = `Am Klickpunkt: <b>${speed(f.speed)} nach ${toward((f.dir + 360) % 360)}</b><br><small>${Math.round(f.factor * 100)} % der Strömung ${OUT} · Tiefe ${f.depth.toFixed(0)} m</small>`
-      + `<div class="why"><b>${title}</b><br><small>${live ? 'Draußen' : 'In der Rinne'} ${speed(drive.speed)} × Tiefe ${factorText(byDepth)} × Küstenform ${factorText(byShape)} = ${speed(f.speed)}</small>`
+      + `<div class="why"><b>${title}</b><br><small>${OUT_CAP} ${speed(drive.speed)} × Tiefe ${factorText(byDepth)} × Küstenform ${factorText(byShape)} = ${speed(f.speed)}</small>`
       + `<ul style="margin:4px 0;padding-left:18px">${reasons.join('') || '<li>Weder Tiefe noch Küstenform ändern hier viel.</li>'}${turned}</ul>`
       + '<small>Die Zahlen stammen aus der Rechnung. Welches Hindernis genannt wird, leite ich aus der Lage ab.</small></div>';
   }
@@ -389,7 +397,7 @@ export async function initCurrent({ world, meta, z, site }) {
       if (f) return { kind: 'forecast', value: f, time };
       return { kind: 'radar', value: latest ?? null, missing: true, time };
     }
-    return { kind: 'assumed', value: { speed: 15 / MPM, dir: +source, cells: null } };
+    return { kind: 'assumed', value: { speed: ASSUMED / MPM, dir: +source, cells: null } };
   }
 
   // Wie gut passte die Prognose in den Stunden, in denen es auch eine Messung gibt?
@@ -408,7 +416,7 @@ export async function initCurrent({ world, meta, z, site }) {
     const pick = choose(), value = pick.value, ticket = ++run;
     const key = `${pick.kind}/${value ? +value.time || `${value.dir}/${value.speed}` : 'none'}/${pick.missing ? pick.time : ''}`;
     if (live) {
-      $('cCheck').innerHTML = forecast.length ? check() : 'Keine Prognose verfügbar.';
+      if (radar) $('cCheck').innerHTML = forecast.length ? check() : 'Keine Prognose verfügbar.';
       chart();
     }
     if (key === shown) return false;
@@ -437,17 +445,18 @@ export async function initCurrent({ world, meta, z, site }) {
         + (age > 12 ? '<br><small><b>Messung ist älter als 12 Stunden.</b></small>' : '');
     } else if (pick.kind === 'forecast') {
       const at = `${clock.format(drive.time)} Uhr`;
-      $('cTime').textContent = `Prognose für ${at} (ICATMAR-Modell, keine Messung)`;
+      $('cTime').textContent = `Prognose für ${at} (${dmi ? 'DMI' : 'ICATMAR'}-Modell, keine Messung)`;
       $('radarBadge').innerHTML = `<b>Prognose</b> für <b>${at}</b>: ${out}`;
-      $('cValue').innerHTML = `Draußen (Prognose): <b>${out}</b>`;
+      $('cValue').innerHTML = `${OUT_CAP} (Prognose): <b>${out}</b>`
+        + (dmi ? `<br><small>Bezugsstelle ${dmi.where}${drive.speed * MPM < 4 ? '. Sehr schwach: Die Richtung ist dann wenig aussagekräftig' : ''}.</small>` : '');
     } else {
       $('cTime').textContent = 'Annahme, keine Messung';
       $('radarBadge').innerHTML = `<b>Annahme, keine Messung:</b> ${out}`;
-      $('cValue').innerHTML = `${live ? 'Draußen' : 'In der Rinne'}: <b>${out}</b>`;
+      $('cValue').innerHTML = `${OUT_CAP}: <b>${out}</b>`;
     }
     const mismatch = Math.abs(((current.dir - drive.dir + 540) % 360) - 180);
     if (mismatch > 25) {
-      $('cValue').innerHTML += `<br><small><b>Vorsicht:</b> Für diese Richtung passt die Buchtrechnung schlecht (nächster Fall ${Math.round(mismatch)}° daneben).</small>`;
+      $('cValue').innerHTML += `<br><small><b>Vorsicht:</b> Für diese Richtung passt die Verteilungsrechnung schlecht (nächster Fall ${Math.round(mismatch)}° daneben).</small>`;
     }
     lines.visible = $('cLines').checked;
     map.visible = !!$('cMap').value;
@@ -460,8 +469,9 @@ export async function initCurrent({ world, meta, z, site }) {
 
   function chart() {
     const CW = 300, PAD = 28, SH = 70, DH = 60, GAP = 12;
-    if (history.length < 2) { $('cChart').innerHTML = ''; return; }
-    const t0 = +history[0].time, t1 = Math.max(+history.at(-1).time, +(forecast.at(-1)?.time ?? 0));
+    const base = history.length ? history : forecast;
+    if (base.length < 2) { $('cChart').innerHTML = ''; return; }
+    const t0 = +base[0].time, t1 = Math.max(+base.at(-1).time, +(forecast.at(-1)?.time ?? 0));
     const ahead = forecast.filter((f) => f.time >= t0);
     const x = (t) => PAD + (t - t0) / (t1 - t0) * (CW - PAD - 4);
     const top = Math.max(20, Math.ceil(Math.max(...[...history, ...ahead].map((h) => h.speed * MPM)) / 10) * 10);
@@ -476,7 +486,7 @@ export async function initCurrent({ world, meta, z, site }) {
       for (const h of ahead) svg += `<circle cx="${x(+h.time).toFixed(1)}" cy="${yd(h.dir).toFixed(1)}" r="1.3" fill="#e8730c"><title>Prognose ${clock.format(h.time)}: ${speed(h.speed)} nach ${toward(h.dir)}</title></circle>`;
     }
     if (when >= t0 && when <= t1) svg += `<line x1="${x(when).toFixed(1)}" x2="${x(when).toFixed(1)}" y1="8" y2="${SH + GAP + DH}" stroke="#c0392b" stroke-width="1.2"/>`;
-    svg += `<text x="${PAD}" y="${SH + GAP + DH + 11}">${clock.format(history[0].time)}</text><text x="${CW - 4}" y="${SH + GAP + DH + 11}" text-anchor="end">${clock.format(new Date(t1))}</text>`;
+    svg += `<text x="${PAD}" y="${SH + GAP + DH + 11}">${clock.format(base[0].time)}</text><text x="${CW - 4}" y="${SH + GAP + DH + 11}" text-anchor="end">${clock.format(new Date(t1))}</text>`;
     $('cChart').setAttribute('viewBox', `0 0 ${CW} ${SH + GAP + DH + 14}`);
     $('cChart').innerHTML = svg;
   }
@@ -489,13 +499,13 @@ export async function initCurrent({ world, meta, z, site }) {
       shown = '';
       return refreshView();
     }
-    $('cStatus').textContent = 'Lade Radarmessung und Prognose …';
-    const [radar, model] = await Promise.allSettled([loadRadar(), loadForecast()]);
-    history = radar.status === 'fulfilled' ? radar.value : [];
+    $('cStatus').textContent = dmi ? 'Lade Prognose vom DMI …' : 'Lade Radarmessung und Prognose …';
+    const [measured, model] = await Promise.allSettled(dmi ? [Promise.resolve([]), loadDmi(dmi.point)] : [loadRadar(), loadForecast()]);
+    history = measured.status === 'fulfilled' ? measured.value : [];
     forecast = model.status === 'fulfilled' ? model.value : [];
     $('cStatus').textContent = [
-      history.length ? '' : 'Der Radarserver liefert gerade keine brauchbaren Werte.',
-      forecast.length ? `Prognose bis ${clock.format(forecast.at(-1).time)} Uhr.` : 'Die Prognose ist gerade nicht abrufbar.',
+      history.length || dmi ? '' : 'Der Radarserver liefert gerade keine brauchbaren Werte.',
+      forecast.length ? `Prognose bis ${clock.format(forecast.at(-1).time)} Uhr.` : `Die Prognose ist gerade nicht abrufbar${dmi ? ', der DMI-Server ist oft ausgelastet. Später „Neu laden“' : ''}.`,
     ].join(' ');
     shown = '';
     await refreshView();

@@ -1,12 +1,16 @@
 // Startseite: Wettermodelle als Diagramm und Stundentabelle, dazu Welle und Stroemung (Palamos)
 import { loadRadar, loadForecast } from './icatmar.js';
 import { WIND, blend } from './windfarben.js';
+import { weather } from './wetter.js';
 
 const $ = (id) => document.getElementById(id);
 const PLACE = {                       // Abfragepunkt auf dem Wasser
   palamos: { lat: 41.835, lon: 3.140, cell: 'sea', marine: [41.80, 3.23], current: true },
   rantzausminde: { lat: 55.022, lon: 10.52, cell: 'sea', marine: [55.015, 10.52] },
+  raa: { lat: 56.0, lon: 12.70, cell: 'sea', marine: [56.0, 12.70] },
+  warnemuende: { lat: 54.22, lon: 12.07, cell: 'sea', marine: [54.22, 12.07] },
   duemmer: { lat: 52.515, lon: 8.335, cell: 'nearest', marine: null },
+  torbole: { lat: 45.858, lon: 10.866, cell: 'nearest', marine: null },
 };
 // zusaetzlich zu den feinen Modellen des Reviers: Modelle, die weiter als eine Woche reichen
 const LONG = [{ id: 'gfs_seamless', name: 'GFS', grid: '13 km', color: '#d64545' }, { id: 'icon_global', name: 'ICON glob.', grid: '11 km', color: '#7c4dff' }];
@@ -19,16 +23,7 @@ const fixed = (v) => (Math.abs(v) < 10 ? v.toFixed(1).replace('.', ',') : String
 const arrow = (deg, glyph = '↓') => `<i style="transform:rotate(${Math.round(deg)}deg)">${glyph}</i>`;
 
 const state = { model: -1, step: 1, selected: 0 };
-let site, models, fmt, data = null, times = [], cols = [], radar = [], flow = [];
-
-async function get(url) {
-  for (let attempt = 1; ; attempt++) {
-    const response = await fetch(url);
-    if (response.ok) return response.json();
-    if (attempt === 4) throw new Error(`Der Wetterdienst antwortet nicht (HTTP ${response.status}).`);
-    await new Promise((done) => setTimeout(done, 1500 * attempt));
-  }
-}
+let site, models, fmt, data = null, times = [], cols = [], radar = [], flow = [], stand = null;
 
 async function load() {
   const place = PLACE[site.id];
@@ -37,7 +32,8 @@ async function load() {
     hourly: 'wind_speed_10m,wind_gusts_10m,wind_direction_10m,temperature_2m,precipitation,cloud_cover',
     wind_speed_unit: 'kn', timeformat: 'unixtime', forecast_days: 10, cell_selection: place.cell,
   });
-  const answer = await get(`https://api.open-meteo.com/v1/forecast?${query}`);
+  stand = await weather(`https://api.open-meteo.com/v1/forecast?${query}`);
+  const answer = stand.json;
   const now = Date.now() / 1000, first = Math.max(0, answer.hourly.time.findIndex((t) => t > now - 3600));
   times = answer.hourly.time.slice(first);
   const series = (name, id) => (answer.hourly[`${name}_${id}`] ?? []).slice(first);
@@ -50,8 +46,8 @@ async function load() {
   };
   if (place.marine) {                 // Welle und Stroemung duerfen fehlen, ohne dass die Seite leer bleibt
     const [lat, lon] = place.marine;
-    get(`https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lon}&hourly=wave_height,wave_direction,wave_period&timeformat=unixtime&forecast_days=10`)
-      .then((sea) => {
+    weather(`https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lon}&hourly=wave_height,wave_direction,wave_period&timeformat=unixtime&forecast_days=10`)
+      .then(({ json: sea }) => {
         const at = new Map(sea.hourly.time.map((t, i) => [t, i]));
         data.wave = times.map((t) => {
           const i = at.get(t);
@@ -295,7 +291,8 @@ async function main() {
 
   await load();
   render();
-  $('source').innerHTML = `Abgerufen ${fmt.hm.format(Date.now())}. Wetter: <a href="https://open-meteo.com/">Open-Meteo</a>`
+  $('source').innerHTML = (stand.problem ? `<b>⚠ ${stand.problem} Stand von ${fmt.short.format(stand.at)}.</b><br>` : '')
+    + `Abgerufen ${fmt.hm.format(stand.at)}. Wetter: <a href="https://open-meteo.com/">Open-Meteo</a>`
     + `${PLACE[site.id].current ? ', Strom: <a href="https://www.icatmar.cat">ICATMAR</a>' : ''} (CC BY 4.0). Ohne Gewähr.`;
 }
 

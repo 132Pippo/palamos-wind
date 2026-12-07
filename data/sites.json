@@ -43,7 +43,12 @@
     "Gelände und Oberfläche: © GeoBasis-DE/LGLN 2016–2017 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), Daten geändert."
    ],
    "waterKind": "lake",
-   "hasDepth": false
+   "hasDepth": false,
+   "rivers": [
+    "Hunte",
+    "Lohne",
+    "Grawiede"
+   ]
   },
   {
    "id": "palamos",
@@ -87,6 +92,61 @@
    "attribution": [
     "Gelände, Oberfläche, Bathymetrie: <a href=\"https://www.icgc.cat\" target=\"_blank\" rel=\"noopener\">Institut Cartogràfic i Geològic de Catalunya</a> (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), bearbeitet.",
     "Tieferes Wasser: <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>."
+   ],
+   "waterKind": "sea",
+   "hasDepth": true
+  },
+  {
+   "id": "raa",
+   "name": "Raå",
+   "label": "Raå (Helsingborg, Öresund)",
+   "timezone": "Europe/Stockholm",
+   "models": [
+    {
+     "id": "dmi_harmonie_arome_europe",
+     "name": "HARMONIE DMI",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#2a78d6",
+     "fine": true
+    },
+    {
+     "id": "dwd_icon_d2",
+     "name": "ICON-D2",
+     "grid": "2 km",
+     "km": 2.2,
+     "color": "#eb6834",
+     "fine": true
+    },
+    {
+     "id": "metno_nordic",
+     "name": "MET Nordic",
+     "grid": "1 km",
+     "km": 1,
+     "color": "#1baf7a",
+     "fine": true
+    },
+    {
+     "id": "knmi_harmonie_arome_europe",
+     "name": "HARMONIE KNMI",
+     "grid": "2 km",
+     "km": 2.5,
+     "color": "#eda100",
+     "fine": true
+    },
+    {
+     "id": "ecmwf_ifs",
+     "name": "ECMWF",
+     "grid": "9 km",
+     "km": 9,
+     "color": "#e87ba4",
+     "fine": false
+    }
+   ],
+   "attribution": [
+    "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
+    "Wassertiefe (grob, ca. 115 m): <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>.",
+    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "sea",
    "hasDepth": true
@@ -145,6 +205,183 @@
    ],
    "waterKind": "sea",
    "hasDepth": true
+  },
+  {
+   "id": "torbole",
+   "name": "Torbole",
+   "label": "Torbole (Gardasee)",
+   "timezone": "Europe/Rome",
+   "models": [
+    {
+     "id": "dwd_icon_d2",
+     "name": "ICON-D2",
+     "grid": "2 km",
+     "km": 2.2,
+     "color": "#2a78d6",
+     "fine": true
+    },
+    {
+     "id": "meteoswiss_icon_ch1",
+     "name": "ICON-CH1",
+     "grid": "1 km",
+     "km": 1,
+     "color": "#1baf7a",
+     "fine": true
+    },
+    {
+     "id": "italia_meteo_arpae_icon_2i",
+     "name": "ICON-2I",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#eb6834",
+     "fine": true
+    },
+    {
+     "id": "meteofrance_arome_france_hd",
+     "name": "AROME HD",
+     "grid": "1,5 km",
+     "km": 1.5,
+     "color": "#eda100",
+     "fine": true
+    },
+    {
+     "id": "ecmwf_ifs",
+     "name": "ECMWF",
+     "grid": "9 km",
+     "km": 9,
+     "color": "#e87ba4",
+     "fine": false
+    }
+   ],
+   "attribution": [
+    "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
+    "Seefläche, Wald, Flüsse: © OpenStreetMap-Mitwirkende (ODbL)."
+   ],
+   "waterKind": "lake",
+   "hasDepth": false,
+   "exaggeration": 1
+  },
+  {
+   "id": "warnemuende",
+   "name": "Warnemünde",
+   "label": "Warnemünde (Ostsee)",
+   "timezone": "Europe/Berlin",
+   "models": [
+    {
+     "id": "dwd_icon_d2",
+     "name": "ICON-D2",
+     "grid": "2 km",
+     "km": 2.2,
+     "color": "#2a78d6",
+     "fine": true
+    },
+    {
+     "id": "dmi_harmonie_arome_europe",
+     "name": "HARMONIE DMI",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#1baf7a",
+     "fine": true
+    },
+    {
+     "id": "dwd_icon_eu",
+     "name": "ICON-EU",
+     "grid": "7 km",
+     "km": 7,
+     "color": "#eb6834",
+     "fine": false
+    },
+    {
+     "id": "ecmwf_ifs",
+     "name": "ECMWF",
+     "grid": "9 km",
+     "km": 9,
+     "color": "#e87ba4",
+     "fine": false
+    }
+   ],
+   "attribution": [
+    "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
+    "Wassertiefe: <a href=\"https://www.geoseaportal.de\" target=\"_blank\" rel=\"noopener\">© Bundesamt für Seeschifffahrt und Hydrographie (BSH)</a>, 50-m-Raster, GeoNutzV, Daten geändert; Lücken aus <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>.",
+    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
+   ],
+   "waterKind": "sea",
+   "hasDepth": true,
+   "race_areas": {
+    "note": "Bahngebiete der Warnemünder Woche, nur ungefähr nach der Übersichtsgrafik. Maßgeblich sind die Segelanweisungen.",
+    "list": [
+     {
+      "name": "A",
+      "lat": 54.1913,
+      "lon": 12.0169,
+      "radius": 675,
+      "color": "#b98a5e"
+     },
+     {
+      "name": "B",
+      "lat": 54.2093,
+      "lon": 12.038,
+      "radius": 1575,
+      "color": "#4b3f7a"
+     },
+     {
+      "name": "C",
+      "lat": 54.2396,
+      "lon": 12.0062,
+      "radius": 2275,
+      "color": "#a34a44"
+     },
+     {
+      "name": "D",
+      "lat": 54.2026,
+      "lon": 11.9782,
+      "radius": 2075,
+      "color": "#4f7a4a"
+     },
+     {
+      "name": "E",
+      "lat": 54.1936,
+      "lon": 12.1071,
+      "radius": 700,
+      "color": "#52799c"
+     },
+     {
+      "name": "F",
+      "lat": 54.2149,
+      "lon": 12.0998,
+      "radius": 1325,
+      "color": "#93415f"
+     },
+     {
+      "name": "G",
+      "lat": 54.2601,
+      "lon": 12.0898,
+      "radius": 2300,
+      "color": "#a89c1f"
+     },
+     {
+      "name": "H",
+      "lat": 54.2333,
+      "lon": 12.1363,
+      "radius": 1700,
+      "color": "#5d6a6b"
+     },
+     {
+      "name": "J",
+      "lat": 54.2329,
+      "lon": 11.9363,
+      "radius": 2225,
+      "color": "#3c637f"
+     },
+     {
+      "name": "K",
+      "lat": 54.1913,
+      "lon": 12.0703,
+      "radius": 400,
+      "color": "#222222"
+     }
+    ]
+   }
   }
  ]
 }

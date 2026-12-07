@@ -1,6 +1,7 @@
 // Wettermodelle ueber Open-Meteo: Stromlinien ueber Land und Wasser, Zeitregler, Modellvergleich
 import * as THREE from 'three';
 import { WIND, blend } from './windfarben.js';
+import { weather } from './wetter.js';
 
 // Modelle, Zeitzone und Zeitformate stammen aus der Konfiguration des Reviers (siehe configure)
 let MODELS = [], ZONE = 'UTC', fmtTime, fmtDay, fmtHour;
@@ -45,7 +46,7 @@ function gridPoints({ meta, z }) {
   return out;
 }
 
-async function request(points, cell) {
+async function request(points, cell, force) {
   const query = new URLSearchParams({
     latitude: points.map((p) => p.lat.toFixed(4)).join(','),
     longitude: points.map((p) => p.lon.toFixed(4)).join(','),
@@ -53,24 +54,20 @@ async function request(points, cell) {
     models: MODELS.map((m) => m.id).join(','),
     wind_speed_unit: 'kn', timeformat: 'unixtime', forecast_days: '7', cell_selection: cell,
   });
-  let response;
-  for (let attempt = 1; ; attempt++) {
-    response = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`);
-    if (response.ok || attempt === 4 || (response.status < 500 && response.status !== 429)) break;
-    await new Promise((done) => setTimeout(done, 1500 * attempt)); // Dienst kurz ueberlastet
-  }
-  const json = await response.json();
-  if (!response.ok || json.error) throw new Error(json.reason || `HTTP ${response.status}`);
-  return Array.isArray(json) ? json : [json];
+  const result = await weather(`https://api.open-meteo.com/v1/forecast?${query}`, force);
+  return { ...result, list: Array.isArray(result.json) ? result.json : [result.json] };
 }
 
-async function load(points) {
+async function load(points, force) {
+  let at = Date.now(), problem = '';
   const list = new Array(points.length);
   await Promise.all(['sea', 'land'].map(async (cell) => {
     const index = points.map((p, i) => i).filter((i) => points[i].sea === (cell === 'sea'));
     if (!index.length) return;
-    const answers = await request(index.map((i) => points[i]), cell);
-    index.forEach((i, k) => { list[i] = answers[k]; });
+    const answer = await request(index.map((i) => points[i]), cell, force);
+    at = Math.min(at, answer.at);
+    problem ||= answer.problem;
+    index.forEach((i, k) => { list[i] = answer.list[k]; });
   }));
   const times = list[0].hourly.time;
   // data[modell][punkt][stunde]
@@ -78,17 +75,13 @@ async function load(points) {
     const speed = hourly[`wind_speed_10m_${m.id}`]?.[t], dir = hourly[`wind_direction_10m_${m.id}`]?.[t];
     return speed == null || dir == null ? null : { speed, dir, gust: hourly[`wind_gusts_10m_${m.id}`]?.[t] ?? null };
   })));
-  return { times, data };
+  return { times, data, at, problem };
 }
 
 // Farbe nach Geschwindigkeit in Knoten (feste Skala, damit Zeitpunkte vergleichbar bleiben)
-const SPEED = [[0, '#ffffff'], [6, '#fff3a0'], [12, '#ffc247'], [18, '#f7752b'], [24, '#d92b2b'], [30, '#8e1b6b']];
 function speedColor(v) {
-  for (let i = 1; i < SPEED.length; i++) {
-    const [b, cb] = SPEED[i], [a, ca] = SPEED[i - 1];
-    if (v <= b) return new THREE.Color(ca).lerp(new THREE.Color(cb), (v - a) / (b - a));
-  }
-  return new THREE.Color(SPEED.at(-1)[1]);
+  const [r, g, b] = blend(WIND, v);
+  return new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
 }
 
 // Linienfarbe nach Dreher: gleiche Stufen und Farben wie die Farbkarte, ohne Dreher weiss
@@ -148,7 +141,7 @@ function makeStreamlines(ctx, points) {
 
   const material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uBase: { value: 0.22 } },
+    uniforms: { uTime: { value: 0 }, uBase: { value: 0.22 }, uGlint: { value: 0 } },
     vertexShader: `
       #include <common>
       #include <logdepthbuf_pars_vertex>
@@ -161,7 +154,7 @@ function makeStreamlines(ctx, points) {
       }`,
     fragmentShader: `
       #include <logdepthbuf_pars_fragment>
-      uniform float uTime; uniform float uBase;
+      uniform float uTime; uniform float uBase; uniform float uGlint;
       varying vec3 vTint; varying float vAlong; varying float vAcross; varying float vPhase;
       void main() {
         #include <logdepthbuf_fragment>
@@ -169,7 +162,9 @@ function makeStreamlines(ctx, points) {
         float head = fract(vAlong / 160.0 - uTime * 0.6 + vPhase);
         float alpha = uBase + (1.0 - uBase) * head * head;
         float edge = smoothstep(0.45, 0.6, abs(vAcross));
-        gl_FragColor = vec4(mix(vTint, vec3(0.01, 0.03, 0.06), edge), mix(alpha, 0.5, edge));
+        // farbige Linien sind fast deckend: die Bewegung zeigt dann ein heller Lauflichtkopf
+        vec3 core = mix(vTint, vec3(1.0), uGlint * head * head * head * head);
+        gl_FragColor = vec4(mix(core, vec3(0.01, 0.03, 0.06), edge), mix(alpha, 0.5, edge));
         #include <colorspace_fragment>
       }`,
   });
@@ -179,7 +174,8 @@ function makeStreamlines(ctx, points) {
 
   // plain: weisse Linien, wenn die Farbe schon als Flaeche darunter liegt
   function update(values, effect = null, byTurn = false, boost = 1, plain = false) {
-    material.uniforms.uBase.value = byTurn && effect ? 0.75 : 0.22; // Farben muessen durchgehend lesbar sein
+    material.uniforms.uBase.value = byTurn && effect ? 0.75 : plain ? 0.22 : 0.6; // Farben muessen durchgehend lesbar sein
+    material.uniforms.uGlint.value = plain || (byTurn && effect) ? 0 : 0.8;
     const background = effect?.uniform ? () => effect.uniform : modelField(isWater, points, values);
     const field = (x, y) => {
       const wind = background(x, y);
@@ -229,7 +225,8 @@ function makeStreamlines(ctx, points) {
             if (i) t += STEP / Math.max(2, p.speed) * 6;
             const color = byTurn && effect ? turnColor(p.turn) : plain ? new THREE.Color('#ffffff') : speedColor(p.speed);
             for (const side of [-1, 1]) {
-              const x = p.x + nx * side * 22, y = p.y + ny * side * 22;
+              const half = plain || (byTurn && effect) ? 22 : 32; // farbige Linien breiter, sonst erkennt man die Farbe nicht
+              const x = p.x + nx * side * half, y = p.y + ny * side * half;
               pos.push(x, y, surface(x, y) + 12);
               tint.push(color.r, color.g, color.b);
               along.push(t); across.push(side); phase.push(offset);
@@ -519,7 +516,9 @@ export async function initWind(ctx) {
   let mode = 'raw', clicked = null, mapKind = '', byTurn = false, boost = 1;
   $('wBoost').closest('label').hidden = !cases.length;
   $('wLineColor').closest('label').hidden = !cases.length;
-  const speedScale = () => SPEED.map(([v, c]) => `<span><span class="sw" style="background:${c}"></span>${v}</span>`).join(' ') + ' kn';
+  const SCALE = [0, 3, 7, 10, 15, 21, 27, 35];
+  const speedScale = () => `<div class="bar" style="background:linear-gradient(90deg,${SCALE.map((v, i) => `rgb(${blend(WIND, v)}) ${i / (SCALE.length - 1) * 100}%`)})"></div>`
+    + `<div class="ticks">${SCALE.map((v) => `<span>${v}</span>`).join('')}</div>`;
   if (!cases.length) for (const o of [...$('wMap').options]) if (o.value === 'turn' || o.value === 'factor') o.remove();
   $('wMap').closest('label').hidden = false;
   $('wMode').closest('label').hidden = !cases.length;
@@ -614,9 +613,12 @@ export async function initWind(ctx) {
   $('wModel').innerHTML = MODELS.map((m, i) => `<option value="${i}">${m.name} (${m.grid})</option>`).join('');
 
   let drawn = '';
-  // Farbleiste auf der Karte, solange die Windfarben zu sehen sind
+  // Farbleiste auf der Karte, solange Windfarben (Flaeche oder Linien) oder Unruhe zu sehen sind
+  const coloredLines = () => !mapKind && stream.mesh.visible && !(byTurn && terrainEffect().effect);
   function scale() {
-    const on = (mapKind === 'speed' || mapKind === 'turb') && layer.visible, range = colorMap.range();
+    const lines = times.length > 0 && coloredLines();
+    const on = (mapKind === 'speed' || mapKind === 'turb' || lines) && layer.visible;
+    const range = mapKind === 'speed' ? colorMap.range() : null;
     $('windScale').hidden = !on;
     $('wTurb').checked = mapKind === 'turb';
     $('wTurb').closest('label').hidden = !cases.some((c) => c.tiField);
@@ -636,9 +638,7 @@ export async function initWind(ctx) {
         : '<small>Für diese Windrichtung nicht gerechnet.</small>';
       return;
     }
-    const stops = [0, 3, 7, 10, 15, 21, 27, 35];
-    $('windScale').innerHTML = `<div class="bar" style="background:linear-gradient(90deg,${stops.map((v, i) => `rgb(${blend(WIND, v)}) ${i / (stops.length - 1) * 100}%`)})"></div>`
-      + `<div class="ticks">${stops.map((v) => `<span>${v}</span>`).join('')}</div>`
+    $('windScale').innerHTML = speedScale()
       + `<small>kn${range ? ` · auf dem Wasser jetzt ${range[0].toFixed(0)} bis ${range[1].toFixed(0)}` : ''}</small>`;
   }
   function drawLines() {
@@ -649,14 +649,14 @@ export async function initWind(ctx) {
     drawLocal(effect);
     $('wScale').innerHTML = byTurn && effect
       ? 'Linien: <span style="color:#d95926">■</span> dreht links · □ unter 1° · <span style="color:#199e70">■</span> dreht rechts (dunkler = stärker)'
-      : speedScale();
+      : mapKind ? 'Linien weiß: sie zeigen nur die Richtung.' : 'Linienfarbe = Windstärke in Knoten (Farbleiste auf der Karte)';
     $('wBoostNote').textContent = boost > 1 && effect ? `⚠ Linienform zeigt Dreher ${boost}-fach überzeichnet. Zahlen und Farben sind echt.` : '';
     $('wMapLegend').innerHTML = effect ? colorMap.legend(mapKind, effect.reference) : '';
     const wanted = `${mode}/${mapKind}/${byTurn}/${boost}/${model}/${t}/${times[0]}`;
     if (wanted !== drawn) {
       drawn = wanted;
       const values = data[model].map((p) => p[t]);
-      stream.update(values, effect, byTurn, boost, mapKind === 'speed');
+      stream.update(values, effect, byTurn, boost, !!mapKind); // ueber einer Farbflaeche weisse Linien
       let speedAt = null;
       if (mapKind === 'speed') {
         const field = effect?.uniform ? () => effect.uniform : modelField(isWater, points, values);
@@ -791,7 +791,7 @@ export async function initWind(ctx) {
     if (boost > 1 && !terrainEffect().effect) { mode = `test:${cases[0].dir}`; $('wMode').value = mode; }
     draw();
   };
-  $('wLines').onchange = (e) => { stream.mesh.visible = e.target.checked; };
+  $('wLines').onchange = (e) => { stream.mesh.visible = e.target.checked; scale(); };
   $('wColors').onchange = (e) => {
     mapKind = e.target.checked ? 'speed' : '';
     $('wMap').value = mapKind;
@@ -807,10 +807,16 @@ export async function initWind(ctx) {
   for (const b of $('wTerrain').children) b.onclick = () => { mode = b.dataset.v; $('wMode').value = mode; draw(); };
 
   let wanted = +new URLSearchParams(location.search).get('t') || 0;
-  async function refresh() {
+  // deutlicher Hinweis oben im Wind- und Bahn-Reiter, wenn der Wetterdienst nicht liefert
+  function warn(text) {
+    for (const el of document.querySelectorAll('.wxWarn')) { el.textContent = text ? `⚠ ${text}` : ''; el.hidden = !text; }
+  }
+  async function refresh(force = false) {
     $('wStatus').textContent = 'Lade Wettermodelle …';
     try {
-      ({ times, data } = await load(points));
+      const fresh = await load(points, force);
+      ({ times, data } = fresh);
+      warn(fresh.problem && `${fresh.problem} Gezeigt wird der Stand von ${fmtTime.format(fresh.at)} Uhr.`);
       drawn = '';
       const now = Date.now() / 1000;
       const first = times.findIndex((time) => time > now - 3600);
@@ -825,14 +831,29 @@ export async function initWind(ctx) {
       }
       t = Math.max(start, Math.min(t || start, end()));
       Object.assign($('wSlider'), { min: start, max: end(), value: t });
-      $('wStatus').textContent = `Abgerufen ${fmtTime.format(Date.now())} (Ortszeit)`;
+      $('wStatus').textContent = `Abgerufen ${fmtTime.format(fresh.at)} (Ortszeit)`;
       draw();
     } catch (err) {
       $('wStatus').textContent = `Wetterdaten nicht geladen: ${err.message}`;
       console.error(err);
+      if (data.length) { warn(err.message); return; }     // frueher geladene Daten bleiben stehen
+      // Ohne Vorhersage: leere Zeitleiste, damit die vorab gerechneten Windrichtungen (und die Bahn darauf) gehen
+      const hour = Math.floor(Date.now() / 3600000) * 3600;
+      times = Array.from({ length: 169 }, (_, i) => hour + i * 3600);
+      data = MODELS.map(() => points.map(() => times.map(() => null)));
+      start = 0; t = 0; drawn = '';
+      Object.assign($('wSlider'), { min: start, max: end(), value: t });
+      if (cases.length) {
+        const west = cases.reduce((a, b) => (angleDiff(b.dir, 270) < angleDiff(a.dir, 270) ? b : a));
+        mode = `test:${west.dir}`;
+        $('wMode').value = mode;
+      }
+      warn(cases.length ? `${err.message} Gezeigt werden die vorab gerechneten Windrichtungen mit 10 kn (Auswahl unter „Darstellung auf der Karte“).`
+        : `${err.message} Für dieses Revier gibt es noch keine gerechneten Windrichtungen, deshalb ohne Stromlinien und Regattabahn.`);
+      draw();
     }
   }
-  $('wReload').onclick = refresh;
+  $('wReload').onclick = () => refresh(true);
   await refresh();
 
   return {
@@ -840,7 +861,7 @@ export async function initWind(ctx) {
     // ---- fuer den Kursplaner
     onUpdate(f) { listeners.push(f); },
     time: () => (times.length ? times[t] * 1000 : null),
-    ready: () => times.length > 0 && data[model].some((p) => p[t]),
+    ready: () => times.length > 0 && (mode.startsWith('test:') || data[model].some((p) => p[t])),
     // Beschreibung des Winds, der gerade auf der Karte gezeigt wird (Ansicht im Wind-Menue)
     label() {
       if (mode.startsWith('test:')) return `Simulation: Testfall ${dirText(+mode.slice(5))}, 10 kn`;
