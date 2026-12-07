@@ -6,6 +6,8 @@ const NM = 1852;
 const OFFSET = 0.05 * NM;           // Start unter dem Leetor, Ziel ueber Tonne 1
 const R2 = Math.SQRT2;
 const FINISH_WIDTH = 60;
+// Kleinere Unterschiede zwischen den Seiten gelten als "gleich": das koennen die Modelle nicht aufloesen
+const SAME = { wind: 0.5, turn: 3, flow: 3 };     // kn, Grad, m/min
 const TACK = 45;                    // halber Wendewinkel (Wendewinkel 90 Grad)
 const $ = (id) => document.getElementById(id);
 const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -259,31 +261,30 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     return n ? { speed: speed / n, lift: lift / n, flow: flows ? flow / flows : null } : null;
   }
 
-  // Zeitunterschied zerlegen: jede Ursache einzeln rechnen, die anderen gleich halten
-  function reasons(c, better) {
-    const other = better === 'right' ? 'left' : 'right';
-    const a = routeFacts(c, c.field[better], better), b = routeFacts(c, c.field[other], other);
-    if (!a || !b) return '';
+  // Zeitunterschied zerlegen: jede Ursache einzeln rechnen, die anderen gleich halten.
+  // Sekunden: + = Vorteil rechts. Ursachen unter den Grenzen in SAME zaehlen nicht.
+  function reasons(c) {
+    const left = routeFacts(c, c.field.left, 'left'), right = routeFacts(c, c.field.right, 'right');
+    if (!left || !right) return [];
     const only = (windAt, flowing) => {
       const f = playingField(c, { windAt, flowing });
-      return f ? (f[other].minutes - f[better].minutes) * 60 : null;      // + = Vorteil fuer "better"
+      return f ? (f.left.minutes - f.right.minutes) * 60 : 0;
     };
     const local = (x, y) => c.source.at(x, y) ?? c.wind;
-    const side = (k) => (k === 'left' ? 'links' : 'rechts');
     const lifted = (v) => (Math.abs(v) < 0.1 ? 'ohne Dreher' : `${num(Math.abs(v))}° ${v > 0 ? 'angehoben' : 'abgefallen'}`);
     const rows = [
-      ['Winddruck', only((x, y) => ({ speed: local(x, y).speed, dir: c.wind.dir }), false),
-        `${side(better)} ${num(a.speed)} kn, ${side(other)} ${num(b.speed)} kn`],
-      ['Dreher', only((x, y) => ({ speed: c.wind.speed, dir: local(x, y).dir }), false),
-        `${side(better)} im Mittel ${lifted(a.lift)}, ${side(other)} ${lifted(b.lift)}`],
+      { title: 'Winddruck', counts: Math.abs(left.speed - right.speed) >= SAME.wind,
+        seconds: only((x, y) => ({ speed: local(x, y).speed, dir: c.wind.dir }), false),
+        text: `links ${num(left.speed)} kn, rechts ${num(right.speed)} kn` },
+      { title: 'Dreher', counts: Math.abs(left.lift - right.lift) >= SAME.turn,
+        seconds: only((x, y) => ({ speed: c.wind.speed, dir: local(x, y).dir }), false),
+        text: `links im Mittel ${lifted(left.lift)}, rechts ${lifted(right.lift)}` },
     ];
-    if (a.flow !== null && b.flow !== null) {
-      rows.push(['Strom', only(() => c.wind, true), `nach Luv (+ hilft, − bremst): ${side(better)} ${signed(a.flow)}, ${side(other)} ${signed(b.flow)} m/min`]);
+    if (left.flow !== null && right.flow !== null) {
+      rows.push({ title: 'Strom', counts: Math.abs(left.flow - right.flow) >= SAME.flow, seconds: only(() => c.wind, true),
+        text: `nach Luv (+ hilft, − bremst): links ${signed(left.flow)}, rechts ${signed(right.flow)} m/min` });
     }
-    return `<ul>${rows.filter(([, seconds]) => seconds !== null).map(([title, seconds, text]) => {
-      const worth = Math.abs(seconds) < 3 ? 'macht kaum etwas aus' : `<b>${num(Math.abs(seconds), 0)} s ${seconds > 0 ? 'für' : 'gegen'} ${side(better)}</b>`;
-      return `<li>${title}: ${worth}<br><small>${text}</small></li>`;
-    }).join('')}</ul>`;
+    return rows;
   }
 
   // Empfohlen wird nur, was groesser ist als das, was die Modelle ohnehin nicht aufloesen
@@ -307,12 +308,15 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       const free = f.land.left && f.land.right ? null : f.land.left ? 'right' : 'left';
       out.push(['Erste Kreuz', free ? `Die ${free === 'left' ? 'rechte' : 'linke'} Seite endet an Land: Platz ist <b>${side(free)}</b>.` : 'Beide Seiten reichen an Land.']);
     } else {
-      const gain = f.left.minutes - f.right.minutes, better = gain > 0 ? 'right' : 'left';
-      const seconds = Math.abs(gain) * 60, limit = Math.max(15, 0.02 * 60 * Math.min(f.left.minutes, f.right.minutes));
-      const rounded = num(Math.round(seconds / 5) * 5, 0), name = better === 'right' ? 'Rechts' : 'Links';
-      out.push(['Erste Kreuz', (seconds < limit
-        ? `Kein klarer Vorteil für eine Seite (${name.toLowerCase()} höchstens ${num(Math.ceil(seconds), 0)} s besser). Nach Drehern und Böen auf dem Wasser segeln.`
-        : `<b>${name}</b> ist rund ${rounded} s schneller.`) + reasons(c, better)]);
+      const rows = reasons(c);
+      const total = rows.reduce((sum, r) => sum + (r.counts ? r.seconds : 0), 0);   // + = rechts
+      const limit = Math.max(15, 0.02 * 60 * Math.min(f.left.minutes, f.right.minutes));
+      const name = total > 0 ? 'Rechts' : 'Links';
+      const verdict = Math.abs(total) < limit
+        ? 'Kein klarer Vorteil für eine Seite. Nach Drehern und Böen auf dem Wasser segeln.'
+        : `<b>${name}</b> ist rund ${num(Math.round(Math.abs(total) / 5) * 5, 0)} s schneller.`;
+      const list = rows.map((r) => `<li>${r.title}: ${r.counts ? `<b>${num(Math.abs(r.seconds), 0)} s für ${r.seconds > 0 ? 'rechts' : 'links'}</b>` : 'praktisch gleich'}<br><small>${r.text}</small></li>`);
+      out.push(['Erste Kreuz', `${verdict}<ul>${list.join('')}</ul>`]);
     }
 
     // Anlieger auf Tonne 1: Wohin versetzt der Strom das Boot auf diesem letzten Schlag?
