@@ -50,6 +50,7 @@
   .facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
   .facts span { background: #16232e0f; border-radius: 8px; padding: 4px 9px; }
   .facts span.bad { background: #fde8e6; }
+  .tip { margin: 6px 0; padding: 6px 9px; background: #16232e0f; border-radius: 8px; }
   .warn { background: #fde8e6; border-radius: 8px; padding: 6px 9px; margin: 6px 0; }
   .why { margin: 5px 0; padding: 6px 8px; background: #16232e0f; border-radius: 8px; }
   .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
@@ -188,6 +189,7 @@
     <div id="rPanel" hidden>
       <div id="rShort"></div>
       <button type="button" id="rMove" class="primary">✥ Versetzen</button>
+      <div id="rTips"></div>
       <h2>Bahn</h2>
       <div class="seg" data-for="rBeats"><button type="button" data-v="2">TW2</button><button type="button" data-v="3">TW3</button><button type="button" data-v="4">TW4</button></div>
       <select id="rBeats" hidden><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>

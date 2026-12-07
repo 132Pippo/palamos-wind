@@ -120,9 +120,9 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   // Spur eines Bootes am Wind: side -1 = Steuerbordbug, +1 = Backbordbug. Jeder Schritt nimmt Wind und
   // Stroemung am jeweiligen Ort. sense -1 rechnet von der Tonne zurueck.
   function track(c, from, side, sense) {
-    const points = [from], step = c.length / 40;
+    const points = [{ ...from, t: 0 }], step = c.length / 40;
     const current = getCurrent();
-    let p = from;
+    let p = points[0];
     for (let i = 0; i < 70; i++) {
       const wind = c.source.at(p.x, p.y) ?? c.wind;
       const heading = (wind.dir + side * TACK) * Math.PI / 180;
@@ -131,7 +131,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       const vx = speed * Math.sin(heading) + (flow ? flow.speed * Math.sin(flow.dir * Math.PI / 180) : 0);
       const vy = speed * Math.cos(heading) + (flow ? flow.speed * Math.cos(flow.dir * Math.PI / 180) : 0);
       const scale = sense * step / Math.max(1, Math.hypot(vx, vy));
-      p = { x: p.x + vx * scale, y: p.y + vy * scale };
+      p = { x: p.x + vx * scale, y: p.y + vy * scale, t: p.t + Math.abs(scale) };      // t in Minuten
       points.push(p);
     }
     return points;
@@ -146,7 +146,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
         const t = ((q.x - p.x) * s.y - (q.y - p.y) * s.x) / d, u = ((q.x - p.x) * r.y - (q.y - p.y) * r.x) / d;
         if (t < 0 || t > 1 || u < 0 || u > 1) continue;
         const corner = { x: p.x + t * r.x, y: p.y + t * r.y };
-        return { corner, lower: [...a.slice(0, i), corner], upper: [...b.slice(0, j), corner] };
+        const lower = a[i - 1].t + t * (a[i].t - a[i - 1].t), upper = b[j - 1].t + u * (b[j].t - b[j - 1].t);
+        return { corner, minutes: lower + upper, lower: [...a.slice(0, i), corner], upper: [...b.slice(0, j), corner] };
       }
     }
     return null;
@@ -224,8 +225,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     }
     if (!course) return;
     const c = course;
-    c.field = $('rLay').checked ? playingField(c) : null;
-    drawField(c.field);
+    c.field = playingField(c);                  // auch fuer die Segelhinweise gebraucht
+    if ($('rLay').checked) drawField(c.field);
     const path = [[c.start, c.mark1], [c.mark1, c.mark2], [c.mark2, c.ref]];
     for (const [a, b] of path) { ribbon(a, b, 22, dark, 18); ribbon(a, b, 10, white, 19); }
     ribbon(c.pin, c.boat, 22, dark, 18); ribbon(c.pin, c.boat, 10, green, 19);
@@ -237,6 +238,92 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     dot(c.pin, green, 18, 'Pin', left); dot(c.boat, green, 18, 'Startschiff', right);
     dot(c.finish, red, 16, 'Ziel', c.axis);
     dot(c.ref, white, 22);
+  }
+
+  // ---------------------------------------------------------------- Segelhinweise
+  // Empfohlen wird nur, was groesser ist als das, was die Modelle ohnehin nicht aufloesen
+  function tips(c, bias) {
+    const out = [], side = (s) => (s === 'left' ? 'links' : 'rechts');
+    const metresOnLine = Math.round(c.line * Math.sin(Math.abs(bias) * Math.PI / 180));
+    out.push(['Start', Math.abs(bias) < 3 ? 'Linie etwa ausgeglichen: dorthin, wo du freien Wind hast.'
+      : `<b>${bias > 0 ? 'Am Startschiff' : 'Am Pin'}</b> starten, rund ${metresOnLine} m Vorsprung.`]);
+
+    const push = currentAlong(samples(c.pin, c.boat), c.axis)?.along ?? 0;
+    if (Math.abs(push) >= 3) {
+      out.push(['Strom an der Linie', push > 0 ? `Er schiebt dich mit ${num(push, 0)} m/min über die Linie: <b>Abstand halten</b>, Frühstartgefahr.`
+        : `Er hält dich mit ${num(-push, 0)} m/min zurück: <b>näher heran</b> als gewohnt.`]);
+    }
+
+    // Erste Kreuz: Zeit ueber die linke gegen die rechte Ecke (Winddruck, Dreher und Strom zusammen)
+    const f = c.field;
+    if (!f) {
+      out.push(['Erste Kreuz', 'Nicht zu beurteilen, die Leylines laufen nicht zusammen.']);
+    } else if (f.land.left || f.land.right) {
+      const free = f.land.left && f.land.right ? null : f.land.left ? 'right' : 'left';
+      out.push(['Erste Kreuz', free ? `Die ${free === 'left' ? 'rechte' : 'linke'} Seite endet an Land: Platz ist <b>${side(free)}</b>.` : 'Beide Seiten reichen an Land.']);
+    } else {
+      const gain = f.left.minutes - f.right.minutes, better = gain > 0 ? 'right' : 'left';
+      const seconds = Math.abs(gain) * 60, limit = Math.max(15, 0.02 * 60 * Math.min(f.left.minutes, f.right.minutes));
+      if (seconds < limit) {
+        out.push(['Erste Kreuz', 'Kein klarer Vorteil für eine Seite. Nach Drehern und Böen auf dem Wasser segeln.']);
+      } else {
+        const { left, right } = sides(), why = [];
+        if (left && right) {
+          const best = better === 'right' ? right : left, other = better === 'right' ? left : right;
+          if (best.wind.speed - other.wind.speed >= 0.3) why.push('mehr Wind');
+          const turned = diff(right.wind.dir, left.wind.dir);
+          if (Math.abs(turned) >= 4 && (turned > 0) === (better === 'right')) why.push('der Wind dreht dorthin');
+          if (best.flow && other.flow && best.flow.along - other.flow.along >= 2) why.push('günstigerer Strom');
+        }
+        out.push(['Erste Kreuz', `<b>${better === 'right' ? 'Rechts' : 'Links'}</b> ist rund ${num(Math.round(seconds / 5) * 5, 0)} s schneller${why.length ? ` (${why.join(', ')})` : ''}.`]);
+      }
+    }
+
+    // Anlieger auf Tonne 1: Wohin versetzt der Strom das Boot auf diesem letzten Schlag?
+    // side -1 = Steuerbordbug (rechte Leyline), +1 = Backbordbug (linke Leyline)
+    const current = getCurrent();
+    if (f && current) {
+      for (const [name, line, tack] of [['left', f.left.upper, 1], ['right', f.right.upper, -1]]) {
+        const lee = (c.wind.dir + tack * TACK + tack * 90) * Math.PI / 180;           // Richtung nach Lee, quer zum Boot
+        const flows = line.map((q) => current.at(q.x, q.y)).filter(Boolean);
+        if (!flows.length) continue;
+        const drift = flows.reduce((sum, v) => sum + v.speed * Math.cos(v.dir * Math.PI / 180 - lee), 0) / flows.length;
+        const metresOff = drift * (line.at(-2)?.t ?? 0);                              // + nach Lee, - nach Luv
+        if (Math.abs(metresOff) < 30) continue;
+        out.push([`Anlieger von ${side(name)}`, metresOff > 0
+          ? `Der Strom versetzt dich rund ${metres(metresOff)} nach Lee: <b>später wenden</b>, sonst erreichst du die Tonne nicht.`
+          : `Der Strom versetzt dich rund ${metres(-metresOff)} nach Luv: <b>früher wenden</b>, sonst überstehst du.`]);
+      }
+    }
+    return `<h2>Segelhinweise</h2>${out.map(([title, text]) => `<p class="tip"><b>${title}</b><br>${text}</p>`).join('')}`
+      + '<small>Aus Modellen gerechnet und ungeprüft, der Blick aufs Wasser geht vor. Tippe in die Bahn für Wind und Strom an einer Stelle.</small>';
+  }
+
+  const inside = (p, polygon) => polygon.reduce((hit, a, i) => {
+    const b = polygon[(i + 1) % polygon.length];
+    return (a.y > p.y) !== (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) ? !hit : hit;
+  }, false);
+
+  // Angetippter Punkt in der Naehe der Bahn: Wind, Strom und welcher Bug dort mehr Hoehe macht
+  function describe(p) {
+    if (!active || !course) return null;
+    const c = course, mid = move(c.ref, c.axis, c.length / 2);
+    if (Math.hypot(p.x - mid.x, p.y - mid.y) > 0.8 * c.length || !isWater(p.x, p.y)) return null;
+    const wind = c.source.at(p.x, p.y);
+    if (!wind) return null;
+    const flow = getCurrent()?.at(p.x, p.y);
+    const water = NM / speedsAt(c.cls.bands, wind.speed).beat / Math.cos(TACK * Math.PI / 180);
+    // Hoehengewinn gegen den mittleren Wind der Bahn; side -1 = Steuerbordbug, +1 = Backbordbug
+    const climb = (side) => water * Math.cos((wind.dir + side * TACK - c.wind.dir) * Math.PI / 180)
+      + (flow ? flow.speed * Math.cos((flow.dir - c.wind.dir) * Math.PI / 180) : 0);
+    const starboard = climb(-1), port = climb(1), more = Math.abs(starboard - port);
+    const turn = diff(wind.dir, c.wind.dir);
+    const outline = c.field && [...c.field.left.lower, ...[...c.field.left.upper].reverse(), ...c.field.right.upper, ...[...c.field.right.lower].reverse()];
+    return `<b>${num(wind.speed)} kn aus ${deg(wind.dir)}</b><br>`
+      + (Math.abs(turn) < 2 ? 'wie im Mittel der Bahn' : `${num(Math.abs(turn), 0)}° ${turn > 0 ? 'rechts' : 'links'} vom Mittel der Bahn`)
+      + (flow ? `<br>Strom ${num(flow.speed, 0)} m/min nach ${COMPASS[Math.round(flow.dir / 22.5) % 16]}` : '')
+      + `<br>${more < 4 ? 'Beide Bugs machen gleich viel Höhe.' : `<b>${starboard > port ? 'Steuerbordbug' : 'Backbordbug'}</b> macht mehr Höhe (+${num(more, 0)} m/min).`}`
+      + (outline && !inside(p, outline) ? '<br>Außerhalb der Leylines.' : '');
   }
 
   // ---------------------------------------------------------------- Auswertung
@@ -304,6 +391,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
 
   function report() {
     if (!course) {
+      $('rTips').innerHTML = '';
       $('rShort').innerHTML = `<p>${getWind() ? 'Für diesen Zeitpunkt gibt es keine Winddaten.' : 'Die Wetterdaten werden noch geladen …'} </p>`;
       $('rResult').innerHTML = '';
       return;
@@ -344,6 +432,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       + `<span>Wind ${num(c.wind.speed)} kn aus ${deg(c.wind.dir)}</span></div>`
       + (w.length ? `<div class="warn">${w.join('<br>')}</div>` : '');
 
+    $('rTips').innerHTML = tips(c, bias);
+
     // ---- Details
     const out = [];
     out.push(`<p>Kreuz ${num(c.length / NM, 2)} sm · Tabelle ${c.band.label}<br><small>${c.source.label}</small></p>`);
@@ -372,7 +462,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       out.push(`<p><b>Spielfeld</b> (gelb, zwischen den Leylines)<br>links ${metres(width.left)}, rechts ${metres(width.right)} neben der Bahnachse`
         + `<br>${Math.abs(more) < 0.08 * (width.left + width.right) / 2 ? 'etwa symmetrisch' : `${more > 0 ? 'rechts' : 'links'} ist mehr Platz (${metres(Math.abs(more))})`}</p>`);
       out.push(`<p><small>Wendewinkel ${2 * TACK}°, Wind${hasFlow ? ' und Strom' : ''} an jeder Stelle der Linie. Ohne Abdeckung durch andere Boote und ohne pendelnden Wind.</small></p>`);
-    } else if ($('rLay').checked) {
+    } else {
       out.push('<p class="warn">Leylines nicht darstellbar: Wind oder Strom lassen die Linien nicht zusammenlaufen.</p>');
     }
 
@@ -563,5 +653,5 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     if (hit) { ref = { x: hit.x, y: hit.y }; update(); }
   };
 
-  return { update, stopMoving };
+  return { update, stopMoving, describe };
 }

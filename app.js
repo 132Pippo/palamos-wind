@@ -283,6 +283,9 @@ async function main() {
     if (!hit) return;
     marker.position.copy(hit.point);
     marker.visible = true;
+    // In "Bahn" zaehlt der angetippte Punkt fuer die Segelhinweise
+    const tip = tab === 'course' ? course?.describe(hit.point) : null;
+    if (tip) { $('info').classList.add('filled'); $('info').innerHTML = `${tip}<br><small>antippen zum Schließen</small>`; return; }
     if (layer === 'wind') wind?.pick(hit.point); else current?.pick(hit.point);
     const col = Math.round((hit.point.x + sizeX / 2) / res), row = Math.round((sizeY / 2 - hit.point.y) / res);
     const i = row * W + col, u = col / (W - 1), v = row / (H - 1);
