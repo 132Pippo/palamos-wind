@@ -119,12 +119,12 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   // ---------------------------------------------------------------- Leylines
   // Spur eines Bootes am Wind: side -1 = Steuerbordbug, +1 = Backbordbug. Jeder Schritt nimmt Wind und
   // Stroemung am jeweiligen Ort. sense -1 rechnet von der Tonne zurueck.
-  function track(c, from, side, sense) {
+  function track(c, from, side, sense, { windAt = c.source.at, flowing = true } = {}) {
     const points = [{ ...from, t: 0 }], step = c.length / 40;
-    const current = getCurrent();
+    const current = flowing ? getCurrent() : null;
     let p = points[0];
     for (let i = 0; i < 70; i++) {
-      const wind = c.source.at(p.x, p.y) ?? c.wind;
+      const wind = windAt(p.x, p.y) ?? c.wind;
       const heading = (wind.dir + side * TACK) * Math.PI / 180;
       const speed = NM / speedsAt(c.cls.bands, wind.speed).beat / Math.cos(TACK * Math.PI / 180);  // m/min durchs Wasser
       const flow = current?.at(p.x, p.y);
@@ -152,10 +152,10 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     }
     return null;
   }
-  function playingField(c) {
+  function playingField(c, options) {
     const gates = [c.gateS, c.gateP];                    // gateS liegt links (Blick nach Luv), gateP rechts
-    const left = meet(track(c, gates[0], -1, 1), track(c, c.mark1, 1, -1));
-    const right = meet(track(c, gates[1], 1, 1), track(c, c.mark1, -1, -1));
+    const left = meet(track(c, gates[0], -1, 1, options), track(c, c.mark1, 1, -1, options));
+    const right = meet(track(c, gates[1], 1, 1, options), track(c, c.mark1, -1, -1, options));
     if (!left || !right) return null;
     const offset = (p) => (p.x - c.ref.x) * Math.cos(c.axis * Math.PI / 180) - (p.y - c.ref.y) * Math.sin(c.axis * Math.PI / 180);
     const dry = (side) => [...side.lower, ...side.upper].some((p) => !isWater(p.x, p.y));
@@ -241,6 +241,51 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   }
 
   // ---------------------------------------------------------------- Segelhinweise
+  // Wind, Anheber und Strom, gemittelt entlang eines Wegs ueber die linke oder rechte Ecke
+  function routeFacts(c, route, name) {
+    const first = name === 'left' ? -1 : 1;           // erster Schlag: links Steuerbordbug, rechts Backbordbug
+    let speed = 0, lift = 0, flow = 0, n = 0, flows = 0;
+    for (const [points, side] of [[route.lower, first], [route.upper, -first]]) {
+      for (const q of points) {
+        const wind = c.source.at(q.x, q.y);
+        if (!wind) continue;
+        speed += wind.speed;
+        lift += -side * diff(wind.dir, c.wind.dir);   // + = Anheber, - = Abfaller
+        n++;
+        const v = getCurrent()?.at(q.x, q.y);
+        if (v) { flow += v.speed * Math.cos((v.dir - c.wind.dir) * Math.PI / 180); flows++; }
+      }
+    }
+    return n ? { speed: speed / n, lift: lift / n, flow: flows ? flow / flows : null } : null;
+  }
+
+  // Zeitunterschied zerlegen: jede Ursache einzeln rechnen, die anderen gleich halten
+  function reasons(c, better) {
+    const other = better === 'right' ? 'left' : 'right';
+    const a = routeFacts(c, c.field[better], better), b = routeFacts(c, c.field[other], other);
+    if (!a || !b) return '';
+    const only = (windAt, flowing) => {
+      const f = playingField(c, { windAt, flowing });
+      return f ? (f[other].minutes - f[better].minutes) * 60 : null;      // + = Vorteil fuer "better"
+    };
+    const local = (x, y) => c.source.at(x, y) ?? c.wind;
+    const side = (k) => (k === 'left' ? 'links' : 'rechts');
+    const lifted = (v) => (Math.abs(v) < 0.1 ? 'ohne Dreher' : `${num(Math.abs(v))}° ${v > 0 ? 'angehoben' : 'abgefallen'}`);
+    const rows = [
+      ['Winddruck', only((x, y) => ({ speed: local(x, y).speed, dir: c.wind.dir }), false),
+        `${side(better)} ${num(a.speed)} kn, ${side(other)} ${num(b.speed)} kn`],
+      ['Dreher', only((x, y) => ({ speed: c.wind.speed, dir: local(x, y).dir }), false),
+        `${side(better)} im Mittel ${lifted(a.lift)}, ${side(other)} ${lifted(b.lift)}`],
+    ];
+    if (a.flow !== null && b.flow !== null) {
+      rows.push(['Strom', only(() => c.wind, true), `nach Luv (+ hilft, − bremst): ${side(better)} ${signed(a.flow)}, ${side(other)} ${signed(b.flow)} m/min`]);
+    }
+    return `<ul>${rows.filter(([, seconds]) => seconds !== null).map(([title, seconds, text]) => {
+      const worth = Math.abs(seconds) < 3 ? 'macht kaum etwas aus' : `<b>${num(Math.abs(seconds), 0)} s ${seconds > 0 ? 'für' : 'gegen'} ${side(better)}</b>`;
+      return `<li>${title}: ${worth}<br><small>${text}</small></li>`;
+    }).join('')}</ul>`;
+  }
+
   // Empfohlen wird nur, was groesser ist als das, was die Modelle ohnehin nicht aufloesen
   function tips(c, bias) {
     const out = [], side = (s) => (s === 'left' ? 'links' : 'rechts');
@@ -264,19 +309,10 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     } else {
       const gain = f.left.minutes - f.right.minutes, better = gain > 0 ? 'right' : 'left';
       const seconds = Math.abs(gain) * 60, limit = Math.max(15, 0.02 * 60 * Math.min(f.left.minutes, f.right.minutes));
-      if (seconds < limit) {
-        out.push(['Erste Kreuz', 'Kein klarer Vorteil für eine Seite. Nach Drehern und Böen auf dem Wasser segeln.']);
-      } else {
-        const { left, right } = sides(), why = [];
-        if (left && right) {
-          const best = better === 'right' ? right : left, other = better === 'right' ? left : right;
-          if (best.wind.speed - other.wind.speed >= 0.3) why.push('mehr Wind');
-          const turned = diff(right.wind.dir, left.wind.dir);
-          if (Math.abs(turned) >= 4 && (turned > 0) === (better === 'right')) why.push('der Wind dreht dorthin');
-          if (best.flow && other.flow && best.flow.along - other.flow.along >= 2) why.push('günstigerer Strom');
-        }
-        out.push(['Erste Kreuz', `<b>${better === 'right' ? 'Rechts' : 'Links'}</b> ist rund ${num(Math.round(seconds / 5) * 5, 0)} s schneller${why.length ? ` (${why.join(', ')})` : ''}.`]);
-      }
+      const rounded = num(Math.round(seconds / 5) * 5, 0), name = better === 'right' ? 'Rechts' : 'Links';
+      out.push(['Erste Kreuz', (seconds < limit
+        ? `Kein klarer Vorteil für eine Seite (${name.toLowerCase()} höchstens ${num(Math.ceil(seconds), 0)} s besser). Nach Drehern und Böen auf dem Wasser segeln.`
+        : `<b>${name}</b> ist rund ${rounded} s schneller.`) + reasons(c, better)]);
     }
 
     // Anlieger auf Tonne 1: Wohin versetzt der Strom das Boot auf diesem letzten Schlag?
@@ -295,7 +331,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
           : `Der Strom versetzt dich rund ${metres(-metresOff)} nach Luv: <b>früher wenden</b>, sonst überstehst du.`]);
       }
     }
-    return `<h2>Segelhinweise</h2>${out.map(([title, text]) => `<p class="tip"><b>${title}</b><br>${text}</p>`).join('')}`
+    return `<h2>Segelhinweise</h2>${out.map(([title, text]) => `<div class="tip"><b>${title}</b><br>${text}</div>`).join('')}`
       + '<small>Aus Modellen gerechnet und ungeprüft, der Blick aufs Wasser geht vor. Tippe in die Bahn für Wind und Strom an einer Stelle.</small>';
   }
 
