@@ -30,7 +30,7 @@ async function request(url) {
     } catch { /* Netz weg oder keine lesbare Antwort */ }
     if (response?.ok && json && !json.error) return json;
     const reason = json?.reason ?? '';
-    if (/daily/i.test(reason)) throw new Error('Tageslimit beim Wetterdienst Open-Meteo erreicht, neue Daten erst wieder in der Nacht.');
+    if (/daily/i.test(reason)) throw new Error('Wetterdienst: Tageslimit erreicht, wieder ab etwa 1 Uhr nachts.');
     const busy = !response || response.status >= 500 || response.status === 429;
     if (!busy || attempt === 4) throw new Error(`Der Wetterdienst antwortet nicht${response ? ` (HTTP ${response.status}${reason ? `: ${reason}` : ''})` : ''}.`);
     await new Promise((done) => setTimeout(done, 1500 * attempt));

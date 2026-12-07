@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Revieranalyse 3D</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#16232e">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe0ee; font: 14px/1.45 system-ui, sans-serif; color: #16232e; }
   canvas { display: block; touch-action: none; }
@@ -99,13 +104,25 @@
     #tabs button { min-height: 44px; }
     #siteButtons { position: fixed; top: 8px; left: 8px; padding: 0; background: rgba(255,255,255,.95); border-radius: 11px; box-shadow: 0 2px 10px rgba(0,0,0,.18); padding: 3px; }
     #siteButtons button { border: 0; padding: 6px 8px; flex: none; }
-    #siteButtons { flex-wrap: wrap; max-width: calc(100% - 72px); }
+    #siteButtons { flex-wrap: nowrap; max-width: calc(100% - 72px); overflow-x: auto; scrollbar-width: none; }
+    #siteButtons > * { flex-shrink: 0; }
     #compass { width: 44px; height: 44px; top: 8px; right: 8px; }
     #info { top: 62px; bottom: auto; right: 8px; max-width: 190px; font-size: 12px; }
     #radarBadge { top: 62px; left: 8px; right: 8px; transform: none; white-space: normal; font-size: 12px; }
     #info.filled ~ #radarBadge { right: 206px; }
     #windScale { top: 62px; left: 8px; right: auto; transform: none; width: 230px; padding: 6px 9px; }
     #moveBar { top: 62px; left: 8px; right: 8px; transform: none; justify-content: space-between; white-space: normal; }
+  }
+  #layers { position: fixed; right: 12px; top: 80px; display: flex; flex-direction: column; gap: 6px; z-index: 3; }
+  #layers button { min-width: 76px; padding: 6px 10px; box-shadow: 0 2px 8px rgba(0,0,0,.18); font-size: 13px; }
+  .play { display: flex; align-items: center; gap: 8px; }
+  .play button { min-height: 30px; width: 36px; padding: 0; flex: none; font-size: 12px; }
+  @media (max-width: 700px) {
+    #layers { right: 8px; top: 60px; }
+    #layers button { min-width: 66px; min-height: 34px; padding: 4px 8px; }
+    #info { top: 150px; left: 8px; right: auto; }
+    #siteButtons { background: none; box-shadow: none; padding: 0; overflow: visible; }
+    #home { background: rgba(255,255,255,.95); min-height: 38px; }
   }
   .mbox { margin: 5px 0; padding: 6px 8px; background: #16232e0d; border-radius: 8px; }
   .mnote { color: #5a6a78; }
@@ -126,7 +143,7 @@
   </nav>
   <div id="timebar">
     <div class="line"><b id="wTime">–</b><span id="tbWind"></span></div>
-    <input type="range" id="wSlider" step="1" aria-label="Zeitpunkt der Windvorhersage">
+    <div class="play"><button type="button" id="wPlay" aria-label="Zeit abspielen">▶</button><input type="range" id="wSlider" step="1" aria-label="Zeitpunkt der Windvorhersage"></div>
   </div>
   <div id="body">
 
@@ -168,7 +185,7 @@
     <p>Alle Geländewirkungen sind eine ungeprüfte Modellrechnung.</p>
   </details>
     <small id="wStatus"></small><br><button type="button" id="wReload">Neu laden</button>
-    <p><small>Modellwerte, zwischen den Punkten geglättet. <b>Geländewirkung nur in den Ansichten „+ Gelände“ und „Testfall …“: vorläufige OpenFOAM-Rechnung, nicht an Messungen geprüft.</b> Wetterdaten: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)</small></p>
+    <p><small>Wetter: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0). Gelände-Wind: ungeprüfte Rechnung.</small></p>
   </section>
 
   <section data-pane="current" id="curContent" hidden>
@@ -246,6 +263,7 @@
 
   </div>
 </div>
+<div id="layers" role="group" aria-label="Ebenen auf der Karte"></div>
 <div class="panel" id="info"></div>
 <div id="wTip" hidden></div>
 <div class="panel" id="radarBadge" hidden></div>

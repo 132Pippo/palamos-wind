@@ -7,6 +7,8 @@ import { initAreas } from './areas.js';
 import { initRivers } from './fluesse.js';
 import { initGestures } from './gesten.js';
 import { initStation } from './stationmarke.js';
+import { initRevierwahl } from './revierwahl.js';
+import { initLayers } from './ebenen.js';
 
 const $ = (id) => document.getElementById(id);
 let base = 'data/';
@@ -45,20 +47,10 @@ async function main() {
   const { sites } = await (await fetch('data/sites.json', { cache: 'no-cache' })).json();
   const site = chooseSite(sites);
   base = `data/${site.id}/`;
-  // Tasten statt Auswahlliste: funktionieren auf jedem Handy gleich
-  for (const s of sites) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = s.name;
-    button.title = s.label;
-    button.setAttribute('aria-pressed', String(s.id === site.id));
-    button.onclick = () => {
-      if (s.id === site.id) return;
-      try { localStorage.setItem('revier', s.id); } catch { /* egal */ }
-      location.search = `?site=${s.id}`;
-    };
-    $('siteButtons').appendChild(button);
-  }
+  initRevierwahl($('siteButtons'), sites, site, (s) => {
+    try { localStorage.setItem('revier', s.id); } catch { /* egal */ }
+    location.search = `?site=${s.id}`;
+  });
   $('sources').innerHTML = [...site.attribution,
     'Gebäude: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL).',
     'Wetter: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0).',
@@ -286,6 +278,7 @@ async function main() {
   initAreas({ scene, meta, site });
   initRivers({ world, site }).catch((e) => console.error(e));
   initStation({ scene, world, meta, z, site }).catch((e) => console.error(e));
+  initLayers();
   let course = null;
   const windReady = initWind({ world, meta, z, canopy, site }).then((w) => { wind = w; wind.setVisible(layer === 'wind'); }).catch((e) => console.error(e));
   const currentReady = initCurrent({ world, meta, z, site }).then((c) => { current = c; $('tabCurrent').hidden = !c; }).catch((e) => console.error(e));

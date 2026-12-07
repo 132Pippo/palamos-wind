@@ -818,7 +818,7 @@ export async function initWind(ctx) {
     try {
       const fresh = await load(points, force);
       ({ times, data } = fresh);
-      warn(fresh.problem && `${fresh.problem} Gezeigt wird der Stand von ${fmtTime.format(fresh.at)} Uhr.`);
+      warn(fresh.problem && `${fresh.problem} Stand: ${fmtTime.format(fresh.at)}.`);
       drawn = '';
       const now = Date.now() / 1000;
       const first = times.findIndex((time) => time > now - 3600);
@@ -850,8 +850,7 @@ export async function initWind(ctx) {
         mode = `test:${west.dir}`;
         $('wMode').value = mode;
       }
-      warn(cases.length ? `${err.message} Gezeigt werden die vorab gerechneten Windrichtungen mit 10 kn (Auswahl unter „Darstellung auf der Karte“).`
-        : `${err.message} Für dieses Revier gibt es noch keine gerechneten Windrichtungen, deshalb ohne Stromlinien und Regattabahn.`);
+      warn(cases.length ? `${err.message} Gezeigt: gerechneter Wind, 10 kn.` : `${err.message} Hier gibt es deshalb noch keinen Wind.`);
       draw();
     }
   }

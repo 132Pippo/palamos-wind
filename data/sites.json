@@ -48,7 +48,18 @@
     "Hunte",
     "Lohne",
     "Grawiede"
-   ]
+   ],
+   "station": {
+    "provider": "dwd",
+    "wmo": true,
+    "code": "10321",
+    "name": "Diepholz (DWD)",
+    "lat": 52.588,
+    "lon": 8.3425,
+    "where": "Station an Land, knapp 9 km nördlich des Sees",
+    "credit": "Deutscher Wetterdienst über Bright Sky (CC BY 4.0)",
+    "url": "https://brightsky.dev"
+   }
   },
   {
    "id": "palamos",

@@ -1,3 +1,5 @@
+import { WIND, blend } from './windfarben.js';
+
 // Messwerte einer Wetterstation, bis 7 Tage zurueck. Quellen: Meteotrentino (Torbole) und Deutscher
 // Wetterdienst ueber Bright Sky (Warnemuende), beides offene Daten
 const KN = 1.94384;
@@ -28,8 +30,8 @@ async function loadDwd(station, hours) {
   };
   const now = Date.now(), iso = (t) => new Date(t).toISOString().slice(0, 19);
   const [past, latest] = await Promise.all([
-    get(`weather?dwd_station_id=${station.code}&date=${iso(now - hours * 3600000)}&last_date=${iso(now)}&tz=Etc/UTC`),
-    get(`current_weather?dwd_station_id=${station.code}`).catch(() => null),
+    get(`weather?${station.wmo ? 'wmo' : 'dwd'}_station_id=${station.code}&date=${iso(now - hours * 3600000)}&last_date=${iso(now)}&tz=Etc/UTC`),
+    get(`current_weather?${station.wmo ? 'wmo' : 'dwd'}_station_id=${station.code}`).catch(() => null),
   ]);
   const row = (time, speed, dir, gust) => (speed == null || dir == null ? null
     : { time: new Date(time), speed: speed / 1.852, gust: gust == null ? null : gust / 1.852, dir });
@@ -37,6 +39,25 @@ async function loadDwd(station, hours) {
   const w = latest?.weather;
   if (w) rows.push(row(w.timestamp, w.wind_speed_10, w.wind_direction_10, w.wind_gust_speed_10));
   return rows.filter((r) => r && r.time <= now).sort((a, b) => a.time - b.time);
+}
+
+// Was hat sich in der letzten Stunde getan? Mittel der letzten 20 Minuten gegen die Zeit rund eine Stunde davor
+export function stationTrend(rows) {
+  const last = rows.at(-1);
+  if (!last || Date.now() - last.time > 2 * 3600000) return '';
+  const mean = (list) => {
+    if (!list.length) return null;
+    const east = list.reduce((s, r) => s + Math.sin(r.dir * Math.PI / 180), 0), north = list.reduce((s, r) => s + Math.cos(r.dir * Math.PI / 180), 0);
+    return { dir: Math.atan2(east, north) * 180 / Math.PI, speed: list.reduce((s, r) => s + r.speed, 0) / list.length };
+  };
+  const ago = (r) => (last.time - r.time) / 60000;
+  const now = mean(rows.filter((r) => ago(r) <= 20)), then = mean(rows.filter((r) => ago(r) >= 45 && ago(r) <= 80));
+  if (!now || !then) return '';
+  const turn = Math.round((((now.dir - then.dir) % 360) + 540) % 360 - 180), gain = Math.round(now.speed - then.speed);
+  const direction = now.speed < 3 || then.speed < 3 ? 'Richtung bei so wenig Wind unsicher'
+    : Math.abs(turn) < 8 ? 'Richtung stabil' : `${Math.abs(turn)}° nach ${turn > 0 ? 'rechts' : 'links'} gedreht`;
+  const force = Math.abs(gain) < 2 ? 'Stärke gleich' : `${gain > 0 ? '+' : '−'}${Math.abs(gain)} kn`;
+  return `Letzte Stunde: ${direction}, ${force}`;
 }
 
 const clockFor = (zone) => new Intl.DateTimeFormat('de-DE', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit' });
@@ -50,26 +71,46 @@ export function stationLine(station, rows, zone) {
     + `<b>${Math.round(last.speed)} kn aus ${compass(last.dir)} (${Math.round(last.dir)}°)</b>${last.gust === null ? '' : `, Böen ${Math.round(last.gust)}`}`;
 }
 
-// Verlauf: oben Wind (kraeftig) und Boeen (duenn) in Knoten, unten Richtung
-export function stationChart(rows, zone) {
-  if (rows.length < 2) return '';
-  const W = 600, PAD = 30, SH = 110, GAP = 16, DH = 70;
-  const t0 = +rows[0].time, t1 = +rows.at(-1).time;
-  const x = (t) => PAD + (t - t0) / (t1 - t0) * (W - PAD - 4);
-  const top = Math.max(10, Math.ceil(Math.max(...rows.map((r) => r.gust ?? r.speed)) / 10) * 10);
-  const ys = (v) => 6 + (1 - v / top) * (SH - 6), yd = (d) => SH + GAP + d / 360 * DH;
-  const line = (key) => rows.filter((r) => r[key] !== null).map((r, i) => `${i ? 'L' : 'M'}${x(+r.time).toFixed(1)} ${ys(r[key]).toFixed(1)}`).join('');
-  let svg = '';
-  const grid = (y, text) => `<line x1="${PAD}" x2="${W - 4}" y1="${y}" y2="${y}" stroke="#16232e22"/><text x="${PAD - 4}" y="${y + 4}" text-anchor="end" font-size="11" fill="#5a6a78">${text}</text>`;
-  for (const v of [0, top / 2, top]) svg += grid(ys(v), v);
-  ['N', 'O', 'S', 'W', 'N'].forEach((n, k) => { svg += grid(yd(k * 90), n); });
-  const hour = new Intl.DateTimeFormat('de-DE', { timeZone: zone, hour: 'numeric', hourCycle: 'h23' });
-  const day = new Intl.DateTimeFormat('de-DE', { timeZone: zone, weekday: 'short' });
-  for (let t = Math.ceil(t0 / 3600000) * 3600000; t < t1; t += 3600000) {
-    if (parseInt(hour.format(t), 10) !== 0) continue;
-    svg += `<line x1="${x(t)}" x2="${x(t)}" y1="6" y2="${SH + GAP + DH}" stroke="#16232e44" stroke-dasharray="3 3"/><text x="${x(t) + 3}" y="${SH + 12}" font-size="11" fill="#5a6a78">${day.format(t)}</text>`;
+// Je Stunde ein Wert: Wind im Mittel, staerkste Boee, Richtung als Mittel der Vektoren
+export function hourly(rows) {
+  const hours = new Map();
+  for (const r of rows) {
+    const key = Math.floor(r.time / 3600000);          // alles, was in dieser Stunde gemessen wurde
+    if (!hours.has(key)) hours.set(key, []);
+    hours.get(key).push(r);
   }
-  svg += `<path d="${line('gust')}" fill="none" stroke="#2a78d6" stroke-width="1" opacity=".45"/><path d="${line('speed')}" fill="none" stroke="#2a78d6" stroke-width="2"/>`;
-  svg += rows.map((r) => `<circle cx="${x(+r.time).toFixed(1)}" cy="${yd(r.dir).toFixed(1)}" r="1.3" fill="#2a78d6"/>`).join('');
-  return `<svg viewBox="0 0 ${W} ${SH + GAP + DH + 6}" style="width:100%;max-width:700px;height:auto;display:block">${svg}</svg>`;
+  return [...hours].map(([key, list]) => {
+    const east = list.reduce((s, r) => s + Math.sin(r.dir * Math.PI / 180), 0), north = list.reduce((s, r) => s + Math.cos(r.dir * Math.PI / 180), 0);
+    const gusts = list.map((r) => r.gust).filter((g) => g !== null);
+    return {
+      time: key * 3600000, speed: list.reduce((s, r) => s + r.speed, 0) / list.length,
+      gust: gusts.length ? Math.max(...gusts) : null, dir: (Math.atan2(east, north) * 180 / Math.PI + 360) % 360,
+    };
+  });
+}
+
+// Stundentabelle wie bei der Vorhersage, neueste Werte rechts
+export function stationTable(rows, zone) {
+  const list = hourly(rows);
+  if (!list.length) return '';
+  const hour = new Intl.DateTimeFormat('de-DE', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' });
+  const day = new Intl.DateTimeFormat('de-DE', { timeZone: zone, weekday: 'short', day: 'numeric', month: 'numeric' });
+  // helle Toene auf Rot und Violett, damit schwarze Zahlen lesbar bleiben
+  const tint = (v) => `rgb(${blend(WIND, v).map((c) => Math.round(c + (255 - c) * Math.min(0.45, Math.max(0, v - 20) / 20)))})`;
+  const value = (v) => (v === null ? '<td>–</td>' : `<td style="background:${tint(v)};color:#000">${Math.round(v)}</td>`);
+  // Wochentag alle 6 Spalten wiederholen, damit er beim Verschieben immer zu sehen ist (von rechts aus gezaehlt)
+  const days = [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const key = day.format(list[i].time);
+    if (days[0]?.key === key && days[0].count < 6) days[0].count++; else days.unshift({ key, count: 1 });
+  }
+  const row = (label, cell, css = '') => `<tr class="${css}"><th>${label}</th>${list.map(cell).join('')}</tr>`;
+  return `<table class="mess">
+    <tr class="tag"><th></th>${days.map((d) => `<td colspan="${d.count}"><span>${d.count > 2 ? d.key : ''}</span></td>`).join('')}</tr>
+    ${row('Uhr', (r) => `<td>${parseInt(hour.format(r.time), 10)}</td>`, 'uhr')}
+    ${row('Wind kn', (r) => value(r.speed))}
+    ${row('Böen kn', (r) => value(r.gust))}
+    ${row('aus', (r) => `<td class="pfeil"><i style="transform:rotate(${Math.round(r.dir)}deg)">↓</i></td>`)}
+    ${row('Grad', (r) => `<td>${Math.round(r.dir)}</td>`, 'grad')}
+  </table>`;
 }

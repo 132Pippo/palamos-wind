@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Revieranalyse – Wetter</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#16232e">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
   :root { --bg: #ffffff; --page: #e8eff5; --panel: #ffffff; --line: #16232e1c; --edge: #16232e2e; --text: #16232e; --dim: #5a6a78; --accent: #16232e; --w: 46px; --head: 84px; }
   * { box-sizing: border-box; }
@@ -12,10 +17,9 @@
   button, a.button { font: inherit; color: inherit; background: none; border: 0; border-radius: 10px; padding: 8px 12px; min-height: 38px; cursor: pointer; touch-action: manipulation; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
   [hidden] { display: none !important; }
   header { display: flex; align-items: center; gap: 6px; padding: 8px 10px 2px; background: var(--page); }
-  header .sites { display: flex; flex-wrap: wrap; gap: 6px; }
-  header .sites button { padding: 8px 9px; }
-  header .sites button, header .map, .strip button { background: var(--panel); border: 1px solid var(--edge); border-radius: 9px; }
-  header .sites button[aria-pressed=true], .strip button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  header .sites { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }   /* eine Zeile zum Wischen */
+  header .map, .strip button { background: var(--panel); border: 1px solid var(--edge); border-radius: 9px; }
+  .strip button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   header .map { margin-left: auto; }
   .strip { display: flex; gap: 6px; overflow-x: auto; padding: 4px 10px; scrollbar-width: none; flex: none; background: var(--page); }
   .strip::-webkit-scrollbar { display: none; }
@@ -68,8 +72,26 @@
   .mnote { color: var(--dim); font-size: 13px; }
   #station { padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
   #station summary { cursor: pointer; }
-  #station .seg button { font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--text); margin: 4px 4px 4px 0; }
-  #station .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  #stationTable { overflow-x: auto; margin: 6px 0; }
+  table.mess { border-collapse: separate; border-spacing: 1px; text-align: center; font-size: 14px; }
+  table.mess th { position: sticky; left: 0; background: var(--bg); z-index: 1; text-align: left; font-weight: 400; color: var(--dim); font-size: 13px; padding-right: 6px; white-space: nowrap; }
+  table.mess td { min-width: 34px; padding: 4px 0; border-radius: 3px; }
+  table.mess tr.uhr td, table.mess tr.grad td { font-size: 12px; color: var(--dim); }
+  table.mess tr.tag td { text-align: left; font-size: 13px; border-left: 1px solid var(--edge); }
+  table.mess tr.tag span { display: block; padding: 0 4px; font-weight: 600; white-space: nowrap; min-height: 1.45em; }
+  table.mess td.pfeil { font-size: 17px; }
+  table.mess td.pfeil i { display: inline-block; font-style: normal; }
+  header .sites { overflow: visible; }
+  #glance { flex: none; padding: 8px 12px; border-top: 1px solid var(--line); }
+  #glance .when { color: var(--dim); font-size: 12px; }
+  #glance .main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+  #glance .kn { font-size: 34px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; border-radius: 8px; padding: 0 8px; color: #000; }
+  #glance .dir { font-size: 20px; font-weight: 600; }
+  #glance .dir i { display: inline-block; font-style: normal; }
+  #glance .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin-top: 2px; }
+  tr.mess th { color: var(--text); font-weight: 700; }
+  @media (max-width: 700px) { #days button { min-width: 42px; padding: 1px 6px; font-size: 12px; } #glance { padding: 4px 12px; } #glance .kn { font-size: 28px; } #station { padding: 3px 12px; } }
+  tr.mess td { border-bottom: 2px solid var(--accent); }
 </style>
 </head>
 <body>
@@ -79,6 +101,7 @@
 </header>
 <div class="strip" id="models" role="group" aria-label="Wettermodell"></div>
 <div class="strip" id="days" role="group" aria-label="Tag"></div>
+<div id="glance" hidden></div>
 <div id="now"></div>
 <div id="station" hidden></div>
 <div id="scroll"><div id="error">Lade Wettermodelle …</div></div>
