@@ -1,0 +1,15 @@
+{
+  "europe": {
+    "name": "Europe",
+    "length_m": 3.35,
+    "target_min": 45,
+    "tolerance": 0.05,
+    "note": "Geschwindigkeiten in Minuten je Seemeile aus einer Sollzeitentabelle für die Europe (Dreieck)",
+    "bands": [
+      { "label": "5–8 kn", "wind": 6.5, "beat": 22, "run": 18, "reach": 13 },
+      { "label": "8–12 kn", "wind": 10, "beat": 20, "run": 14, "reach": 10 },
+      { "label": "12–15 kn", "wind": 13.5, "beat": 17, "run": 10, "reach": 8 },
+      { "label": "über 15 kn", "wind": 16, "beat": 16, "run": 9, "reach": 7 }
+    ]
+  }
+}

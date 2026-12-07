@@ -1,0 +1,489 @@
+// Stroemung: Messung des ICATMAR-Kuestenradars draussen, Rechnung (scripts/06_current.py) in der Bucht
+import * as THREE from 'three';
+
+const RADAR = 'https://erddap.icatmar.cat/erddap/griddap/HF_radar_L3B_recent.json';
+const BOX = { lat: [41.77, 41.92], lon: [3.19, 3.30], near: 3.26 }; // Zellen bis "near" treiben die Bucht an
+const KN = 1.94384;                 // m/s -> kn (intern wird in Knoten gerechnet)
+const MPM = 1852 / 60;              // kn -> Meter pro Minute (Anzeige)
+// Farbskala der Linien in Meter pro Minute
+const SPEED = [[0, '#eaf6ff'], [5, '#8fe6ff'], [10, '#63f5b4'], [20, '#ffe066'], [30, '#ff8a5c'], [45, '#e0447c']];
+// Farbkarte: Anteil der Stroemung gegenueber freiem, tiefem Wasser
+const CLASSES = [[0.25, '#174a8c', 'unter 25 %'], [0.5, '#2a78d6', '25–50 %'], [0.75, '#79aae6', '50–75 %'], [0.9, '#b7d3f2', '75–90 %'],
+  [1.1, '#d9d8d4', 'etwa wie draußen'], [1.25, '#ec8483', '110–125 %'], [Infinity, '#c23b3a', 'über 125 %']];
+// Karte "Warum?": was bremst oder beschleunigt an diesem Ort am meisten
+const CAUSES = [['#eda100', 'bremst: flaches Wasser'], ['#6250d6', 'bremst: Küstenform / Strömungsschatten'],
+  ['#e34948', 'schneller: wird vorbeigedrückt'], ['#d9d8d4', 'etwa wie draußen']];
+// Anteil der Tiefe allein: bei gleichem Antrieb waechst die Geschwindigkeit mit der Wurzel der Tiefe
+const depthShare = (depth, hmax) => Math.sqrt(Math.min(hmax, Math.max(1, depth)) / hmax);
+function cause(factor, depth, hmax) {
+  if (factor > 1.1) return 2;
+  if (factor >= 0.9) return 3;
+  const byDepth = depthShare(depth, hmax), byShape = factor / byDepth; // factor = byDepth * byShape
+  return byDepth <= byShape ? 0 : 1;
+}
+const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+const $ = (id) => document.getElementById(id);
+const toward = (d) => `${COMPASS[Math.round(d / 22.5) % 16]} (${Math.round(d) % 360}°)`;
+const speed = (knots) => `${Math.round(knots * MPM)} m/min`;
+
+function color(knots) {
+  const v = knots * MPM;
+  for (let i = 1; i < SPEED.length; i++) {
+    const [b, cb] = SPEED[i], [a, ca] = SPEED[i - 1];
+    if (v <= b) return new THREE.Color(ca).lerp(new THREE.Color(cb), (v - a) / (b - a));
+  }
+  return new THREE.Color(SPEED.at(-1)[1]);
+}
+
+// Der Radarserver erlaubt fremden Webseiten nur den Abruf als Skript (JSONP)
+function jsonp(query) {
+  return new Promise((resolve, reject) => {
+    const name = `radar_${Date.now()}`, script = document.createElement('script');
+    const done = () => { delete window[name]; script.remove(); clearTimeout(timer); };
+    const timer = setTimeout(() => { done(); reject(new Error('Radarserver antwortet nicht')); }, 40000);
+    window[name] = (data) => { done(); resolve(data); };
+    script.onerror = () => { done(); reject(new Error('Radarserver nicht erreichbar')); };
+    script.src = `${RADAR}?${query.replaceAll('[', '%5B').replaceAll(']', '%5D')}&.jsonp=${name}`;
+    document.head.appendChild(script);
+  });
+}
+
+// Letzte 24 Stunden: je Stunde die Zellen und daraus der mittlere Antrieb
+async function loadRadar() {
+  const range = `[(last-86400):1:(last)][(0.0)][(${BOX.lat[0]}):1:(${BOX.lat[1]})][(${BOX.lon[0]}):1:(${BOX.lon[1]})]`;
+  const { table } = await jsonp(['u', 'v', 'qcflag'].map((v) => v + range).join(','));
+  const hours = new Map();
+  for (const [time, , lat, lon, u, v, qc] of table.rows) {
+    if (u == null || v == null || qc !== 1) continue;
+    if (!hours.has(time)) hours.set(time, []);
+    hours.get(time).push({ lat: +lat, lon: +lon, u: u * KN, v: v * KN });
+  }
+  return [...hours].sort().map(([time, cells]) => {
+    const near = cells.filter((c) => c.lon <= BOX.near);
+    if (near.length < 3) return null;
+    const u = near.reduce((s, c) => s + c.u, 0) / near.length, v = near.reduce((s, c) => s + c.v, 0) / near.length;
+    return { time: new Date(time), cells, speed: Math.hypot(u, v), dir: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360 };
+  }).filter(Boolean);
+}
+
+export async function initCurrent({ world, meta, z, site }) {
+  const response = await fetch(`data/${site.id}/current.json`, { cache: 'no-store' });
+  if (!response.ok) return null;
+  const index = await response.json();
+
+  const { width: W, height: H, res, corners: { nw, ne, sw } } = meta;
+  const halfX = meta.width * meta.res / 2, halfY = meta.height * meta.res / 2;
+  const toX = (lon) => ((lon - nw[0]) / (ne[0] - nw[0]) - 0.5) * (W - 1) * res;
+  const toY = (lat) => (0.5 - (nw[1] - lat) / (nw[1] - sw[1])) * (H - 1) * res;
+  const depthAt = (x, y) => {
+    const col = Math.round(x / res + (W - 1) / 2), row = Math.round((H - 1) / 2 - y / res);
+    return col < 0 || row < 0 || col >= W || row >= H ? null : Math.max(0, -z[row * W + col]);
+  };
+  const eastEnd = toX(BOX.lon[1]);
+  const clock = new Intl.DateTimeFormat('de-DE', { timeZone: site.timezone, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+  // Benannte Orte aus OpenStreetMap, um Ursachen beim Namen zu nennen (optional)
+  const places = await fetch(`data/${site.id}/places.json`).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  const spots = places.map((p) => ({ ...p, x: toX(p.lon), y: toY(p.lat) }));
+  const RANK = ['Kap', 'Landzunge', 'Mole', 'Hafen', 'Riff', 'Untiefe', 'Felsinsel', 'Fels', 'Strand', 'Bucht', 'Steg', 'Buhne'];
+  function nameAt(x, y, radius) {
+    const near = spots.filter((p) => p.name && Math.hypot(p.x - x, p.y - y) <= radius)
+      .sort((a, b) => (Math.hypot(a.x - x, a.y - y) + RANK.indexOf(a.kind) * 40) - (Math.hypot(b.x - x, b.y - y) + RANK.indexOf(b.kind) * 40));
+    if (near.length) return `${near[0].kind} „${near[0].name}“`;
+    const mole = spots.find((p) => ['Mole', 'Buhne', 'Steg'].includes(p.kind) && Math.hypot(p.x - x, p.y - y) <= 150);
+    return mole ? `eine ${mole.kind === 'Steg' ? 'Steganlage' : mole.kind}` : '';
+  }
+
+  const isLand = (x, y) => { const d = depthAt(x, y); return d !== null && d < 0.5; };
+  // Erstes Land in einem Faecher um die Peilung (Grad, 0 = Nord)
+  function landTowards(x, y, bearing, spread, reach) {
+    let best = null;
+    for (let off = -spread; off <= spread; off += 10) {
+      const a = (bearing + off) * Math.PI / 180;
+      for (let r = 40; r <= reach; r += 20) {
+        const px = x + Math.sin(a) * r, py = y + Math.cos(a) * r;
+        if (!isLand(px, py)) continue;
+        if (!best || r < best.dist) best = { dist: r, x: px, y: py, bearing: (bearing + off + 360) % 360 };
+        break;
+      }
+    }
+    return best;
+  }
+  const compass = (b) => COMPASS[Math.round(((b % 360) + 360) % 360 / 22.5) % 16];
+  const metres = (d) => (d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1).replace('.', ',')} km`);
+  // Straende und Buchten sind kein Hindernis, sondern benennen nur den Kuestenabschnitt
+  const what = (hit) => {
+    const name = nameAt(hit.x, hit.y, 350);
+    if (!name) return 'die Küste';
+    if (/^(Strand|Bucht)/.test(name)) return `die Küste bei ${name}`;
+    if (name.startsWith('eine ')) return name;
+    return `${/^(Mole|Untiefe|Felsinsel|Landzunge|Buhne)/.test(name) ? 'die' : /^(Kap|Riff)/.test(name) ? 'das' : 'der'} ${name}`;
+  };
+
+  // Mittlere und geringste Tiefe in der Umgebung
+  function around(x, y) {
+    let sum = 0, n = 0, shoal = null;
+    for (let r = 150; r <= 600; r += 150) {
+      for (let b = 0; b < 360; b += 22.5) {
+        const px = x + Math.sin(b * Math.PI / 180) * r, py = y + Math.cos(b * Math.PI / 180) * r, d = depthAt(px, py);
+        if (d === null || d < 0.5) continue;
+        sum += d; n++;
+        if (!shoal || d < shoal.depth) shoal = { depth: d, dist: r, bearing: b, x: px, y: py };
+      }
+    }
+    return { mean: n ? sum / n : null, shoal };
+  }
+
+  function depthReason(x, y, depth, share) {
+    const { mean } = around(x, y);
+    const formula = `Wurzel aus ${Math.min(depth, index.hmax).toFixed(0)}/${index.hmax} = ${share.toFixed(2).replace('.', ',')}`;
+    const shore = [0, 45, 90, 135, 180, 225, 270, 315].map((b) => landTowards(x, y, b, 20, 1500)).filter(Boolean).sort((a, b) => a.dist - b.dist)[0];
+    const name = nameAt(x, y, 300);
+    let place = '';
+    if (mean && depth < mean * 0.65 && mean - depth > 4) place = ` Hier liegt eine <b>Untiefe</b>: ${depth.toFixed(0)} m, ringsum im Mittel ${mean.toFixed(0)} m${name ? ` (bei ${name})` : ''}.`;
+    else if (shore && shore.dist < 600) place = ` Es wird zum Ufer hin flach: ${what(shore)} liegt ${metres(shore.dist)} Richtung ${compass(shore.bearing)}.`;
+    return `Nur ${depth.toFixed(0)} m Wasser, ab ${index.hmax} m würde der Boden die Oberfläche nicht mehr bremsen (${formula}).${place}`;
+  }
+
+  function shapeReason(x, y, byShape) {
+    const flow = drive.dir;
+    const upstream = landTowards(x, y, flow + 180, 40, 2500), downstream = landTowards(x, y, flow, 40, 2500);
+    const sides = [landTowards(x, y, flow - 90, 40, 2000), landTowards(x, y, flow + 90, 40, 2000)].filter(Boolean).sort((a, b) => a.dist - b.dist)[0];
+    const from = (hit) => `${what(hit)}, ${metres(hit.dist)} Richtung ${compass(hit.bearing)}`;
+    if (byShape < 1) {
+      if (upstream && (!downstream || upstream.dist <= downstream.dist)) {
+        return `<b>Strömungsschatten:</b> Das Wasser kommt aus ${compass(flow + 180)}, und dort liegt ${from(upstream)}. Dahinter kommt weniger an.`;
+      }
+      if (downstream) {
+        return `<b>Stau vor einem Hindernis:</b> Stromab liegt ${from(downstream)}. Dort geht es nicht geradeaus weiter, deshalb biegt das Wasser schon vorher ab und nimmt den freien Weg weiter draußen.`;
+      }
+      const bay = nameAt(x, y, 900);
+      return `<b>Abseits des Hauptstroms:</b> Das Wasser läuft auf dem kürzeren Weg vorbei${bay ? `, hier bei ${bay}` : ''}${sides ? `; seitlich liegt ${from(sides)}` : ''}.`;
+    }
+    const { shoal, mean } = around(x, y);
+    const obstacle = [upstream, downstream, sides].filter((h) => h && h.dist < 900).sort((a, b) => a.dist - b.dist)[0];
+    if (shoal && mean && shoal.depth < mean * 0.6) {
+      return `<b>Um eine Untiefe herum:</b> ${metres(shoal.dist)} Richtung ${compass(shoal.bearing)} sind es nur ${shoal.depth.toFixed(0)} m${nameAt(shoal.x, shoal.y, 250) ? ` (${nameAt(shoal.x, shoal.y, 250)})` : ''}. Wasser, das dort ausweicht, läuft hier zusätzlich durch.`;
+    }
+    if (obstacle) return `<b>Um ein Hindernis herum:</b> Das Wasser muss an ${from(obstacle)} vorbei und wird davor und daneben schneller.`;
+    return '<b>Zusammengedrückt:</b> Wasser, das Küste und flachen Bereichen in der weiteren Umgebung ausweicht, läuft hier mit durch.';
+  }
+
+  const group = new THREE.Group();
+  group.visible = false;
+  world.add(group);
+  // Wasserflaeche oestlich des 3D-Modells, wo das Radar misst
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(eastEnd - halfX, halfY * 2),
+    new THREE.MeshBasicMaterial({ color: '#1d4a7c' }));
+  sea.position.set((halfX + eastEnd) / 2, 0, -2);
+  const label = (() => {
+    const canvasText = document.createElement('canvas');
+    canvasText.width = 1024; canvasText.height = 160;
+    const t = canvasText.getContext('2d');
+    t.fillStyle = 'rgba(11,29,43,.9)'; t.fillRect(0, 0, 1024, 160);
+    t.fillStyle = '#fff'; t.textAlign = 'center';
+    t.font = '600 62px system-ui'; t.fillText('Messfeld Küstenradar', 512, 72);
+    t.font = '40px system-ui'; t.fillText('außerhalb des 3D-Modells, nur Oberflächenströmung', 512, 130);
+    const map2 = new THREE.CanvasTexture(canvasText);
+    map2.colorSpace = THREE.SRGBColorSpace;
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(6400, 1000), new THREE.MeshBasicMaterial({ map: map2, depthTest: false }));
+    plate.position.set((halfX + eastEnd) / 2, halfY - 700, 20);
+    plate.renderOrder = 3;
+    return plate;
+  })();
+  const offshore = new THREE.Group();
+  offshore.add(sea, label);
+  offshore.visible = false;
+  group.add(offshore);
+
+  // ---------------------------------------------------------------- gerechnetes Muster
+  const cache = new Map();
+  async function pattern(dir) {
+    const best = index.cases.reduce((a, b) => (Math.abs(((b.dir - dir + 540) % 360) - 180) < Math.abs(((a.dir - dir + 540) % 360) - 180) ? b : a));
+    if (!cache.has(best.file)) {
+      const raw = new Float32Array(await (await fetch(`data/${site.id}/${best.file}`)).arrayBuffer());
+      cache.set(best.file, { factor: raw.subarray(0, index.cols * index.rows), turn: raw.subarray(index.cols * index.rows), dir: best.dir });
+    }
+    return cache.get(best.file);
+  }
+  // Faktor und Dreher an einem Ort; Landzellen (Faktor -1) werden beim Mitteln ausgelassen
+  function sample(p, x, y) {
+    const col = (x + halfX) / index.res - 0.5, row = (halfY - y) / index.res - 0.5;
+    const i = Math.floor(col), j = Math.floor(row);
+    let weight = 0, factor = 0, turnX = 0, turnY = 0;
+    for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const c = i + di, r = j + dj;
+      if (c < 0 || r < 0 || c >= index.cols || r >= index.rows) continue;
+      const k = r * index.cols + c;
+      if (p.factor[k] < 0) continue;
+      const w = (di ? col - i : 1 - (col - i)) * (dj ? row - j : 1 - (row - j)) + 1e-6;
+      weight += w; factor += w * p.factor[k];
+      turnX += w * Math.cos(p.turn[k] * Math.PI / 180); turnY += w * Math.sin(p.turn[k] * Math.PI / 180);
+    }
+    return weight ? { factor: factor / weight, turn: Math.atan2(turnY, turnX) * 180 / Math.PI } : null;
+  }
+
+  // ---------------------------------------------------------------- Linien
+  const material = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: { value: 0 } },
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      attribute vec3 tint; attribute float along; attribute float across; attribute float phase;
+      varying vec3 vTint; varying float vAlong; varying float vAcross; varying float vPhase;
+      void main() {
+        vTint = tint; vAlong = along; vAcross = across; vPhase = phase;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
+      uniform float uTime;
+      varying vec3 vTint; varying float vAlong; varying float vAcross; varying float vPhase;
+      void main() {
+        #include <logdepthbuf_fragment>
+        float head = fract(vAlong / 160.0 - uTime * 0.5 + vPhase);
+        float edge = smoothstep(0.45, 0.6, abs(vAcross));
+        gl_FragColor = vec4(mix(vTint, vec3(0.01, 0.03, 0.06), edge), mix(0.3 + 0.7 * head * head, 0.5, edge));
+        #include <colorspace_fragment>
+      }`,
+  });
+  const lines = new THREE.Mesh(new THREE.BufferGeometry(), material);
+  lines.frustumCulled = false;
+  lines.renderOrder = 2; // ueber der Farbkarte
+  lines.onBeforeRender = () => { material.uniforms.uTime.value = performance.now() / 1000; };
+  group.add(lines);
+
+  function drawStream(field) {
+    const CELL = 300, STEP = 60, taken = new Map();
+    const key = (x, y) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+    const free = (x, y, id) => (taken.get(key(x, y)) ?? id) === id;
+    const trace = (x, y, sign, id) => {
+      const out = [];
+      for (let n = 0; n < 260; n++) {
+        const a = field(x, y);
+        if (!a) break;
+        x += sign * Math.sin(a.dir * Math.PI / 180) * STEP; y += sign * Math.cos(a.dir * Math.PI / 180) * STEP;
+        const b = field(x, y);
+        if (!b || !free(x, y, id)) break;
+        taken.set(key(x, y), id);
+        out.push({ x, y, speed: b.speed });
+      }
+      return out;
+    };
+    const pos = [], tint = [], along = [], across = [], phase = [], idx = [];
+    let id = 0;
+    for (let sy = -halfY + 150; sy < halfY; sy += 340) {
+      for (let sx = -halfX + 150; sx < eastEnd; sx += 340) {
+        const start = field(sx, sy);
+        if (!start || !free(sx, sy, -1)) continue;
+        id++;
+        taken.set(key(sx, sy), id);
+        const line = [...trace(sx, sy, -1, id).reverse(), { x: sx, y: sy, speed: start.speed }, ...trace(sx, sy, 1, id)];
+        if (line.length < 4) continue;
+        let t = 0;
+        line.forEach((p, i) => {
+          const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
+          const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+          if (i) t += STEP / Math.max(0.1, p.speed) * 0.5;
+          const c = color(p.speed);
+          for (const side of [-1, 1]) {
+            pos.push(p.x + nx * side * 22, p.y + ny * side * 22, 14);
+            tint.push(c.r, c.g, c.b); along.push(t); across.push(side); phase.push((id * 0.618) % 1);
+          }
+          if (i) { const n = pos.length / 3; idx.push(n - 4, n - 3, n - 2, n - 3, n - 1, n - 2); }
+        });
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('tint', new THREE.Float32BufferAttribute(tint, 3));
+    geo.setAttribute('along', new THREE.Float32BufferAttribute(along, 1));
+    geo.setAttribute('across', new THREE.Float32BufferAttribute(across, 1));
+    geo.setAttribute('phase', new THREE.Float32BufferAttribute(phase, 1));
+    geo.setIndex(idx);
+    lines.geometry.dispose();
+    lines.geometry = geo;
+  }
+
+  // ---------------------------------------------------------------- Farbkarte staerker/schwaecher
+  const canvas = document.createElement('canvas');
+  canvas.width = index.cols; canvas.height = index.rows;
+  const g = canvas.getContext('2d');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const map = new THREE.Mesh(new THREE.PlaneGeometry(index.cols * index.res, index.rows * index.res),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
+  map.renderOrder = 1;
+  map.position.set(-halfX + index.cols * index.res / 2, halfY - index.rows * index.res / 2, 6);
+  group.add(map);
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  // Wassertiefe in der Mitte einer Rasterzelle der Rechnung
+  const cellDepth = (k) => depthAt(-halfX + (k % index.cols + 0.5) * index.res, halfY - (Math.floor(k / index.cols) + 0.5) * index.res) ?? index.hmax;
+  function drawMap(p) {
+    const image = g.createImageData(index.cols, index.rows);
+    for (let k = 0; k < index.cols * index.rows; k++) {
+      const f = p.factor[k];
+      if (f < 0) continue;
+      if ($('cMap').value === 'cause') {
+        const n = cause(f, cellDepth(k), index.hmax);
+        image.data.set([...rgb(CAUSES[n][0]), n === 3 ? 90 : 215], k * 4);
+      } else {
+        const n = CLASSES.findIndex(([limit]) => f < limit);
+        image.data.set([...rgb(CLASSES[n][1]), n === 4 ? 90 : 215], k * 4);
+      }
+    }
+    g.putImageData(image, 0, 0);
+    texture.needsUpdate = true;
+  }
+  const swatch = (c, text) => `<span style="white-space:nowrap"><span class="sw" style="background:${c}"></span>${text}</span>`;
+  const legend = () => {
+    const kind = $('cMap').value;
+    const colors = kind === 'cause' ? CAUSES.map(([c, text]) => swatch(c, text)) : kind === 'speed' ? CLASSES.map(([, c, text]) => swatch(c, text)) : [];
+    $('cLegend').innerHTML = colors.join(' ') + '<br><span>Linien: </span>' + SPEED.map(([v, c]) => `<span style="white-space:nowrap"><span class="sw" style="background:${c}"></span>${v}</span>`).join(' ') + ' m/min';
+  };
+  legend();
+
+  // ---------------------------------------------------------------- Ablauf
+  let history = [], drive = null, current = null, clicked = null;
+  $('cSource').innerHTML = '<option value="radar">letzte Radarmessung</option>'
+    + [0, 45, 90, 135, 180, 225, 270, 315].map((d) => `<option value="${d}">Annahme: 15 m/min nach ${COMPASS[d / 22.5]}</option>`).join('');
+
+  function radarField(x, y) {
+    let sum = 0, u = 0, v = 0, nearest = Infinity;
+    for (const c of drive.cells) {
+      const d = Math.hypot(x - toX(c.lon), y - toY(c.lat));
+      nearest = Math.min(nearest, d);
+      const w = Math.exp(-d * d / (2 * 1800 ** 2));
+      sum += w; u += w * c.u; v += w * c.v;
+    }
+    if (nearest > 2200 || !sum) return null; // keine Messung in der Naehe: nichts zeichnen
+    return { speed: Math.hypot(u, v) / sum, dir: Math.atan2(u, v) * 180 / Math.PI };
+  }
+  function field(x, y) {
+    if (x < -halfX || x > eastEnd || Math.abs(y) > halfY) return null; // Linien enden am Rand
+    if (x > halfX) return drive.cells && offshore.visible ? radarField(x, y) : null;
+    const depth = depthAt(x, y);
+    if (!depth || depth < 0.5) return null;
+    const s = sample(current, x, y);
+    return s ? { speed: drive.speed * s.factor, dir: drive.dir + s.turn, factor: s.factor, turn: s.turn, depth } : null;
+  }
+
+  function describe() {
+    if (!clicked || !current) { $('cLocal').textContent = 'Ins Wasser klicken zeigt die Strömung an diesem Ort.'; return; }
+    if (clicked.x > halfX) {
+      const f = drive.cells && radarField(clicked.x, clicked.y);
+      $('cLocal').innerHTML = f ? `Am Klickpunkt (Radar): <b>${speed(f.speed)} nach ${toward((f.dir + 360) % 360)}</b>` : 'Hier gibt es keine Messung.';
+      return;
+    }
+    const f = field(clicked.x, clicked.y);
+    if (!f) { $('cLocal').textContent = 'Hier ist Land oder keine Rechnung.'; return; }
+    const byDepth = depthShare(f.depth, index.hmax), byShape = f.factor / byDepth;
+    const percent = (v) => `${v >= 1 ? '+' : '−'}${Math.abs(Math.round((v - 1) * 100))} %`;
+    const factorText = (v) => v.toFixed(2).replace('.', ',');
+    const reasons = [];
+    if (byDepth < 0.97) reasons.push(`<li><b>Tiefe ${percent(byDepth)}.</b> ${depthReason(clicked.x, clicked.y, f.depth, byDepth)}</li>`);
+    if (Math.abs(byShape - 1) > 0.03) reasons.push(`<li><b>Küstenform ${percent(byShape)}.</b> ${shapeReason(clicked.x, clicked.y, byShape)}</li>`);
+    const turned = Math.abs(f.turn) >= 8
+      ? `<li><b>Richtung ${Math.abs(f.turn).toFixed(0)}° nach ${f.turn > 0 ? 'rechts' : 'links'} gedreht:</b> draußen nach ${compass(drive.dir)}, hier nach ${compass(f.dir)}, weil das Wasser entlang von Küste und Tiefenlinien ausweicht.</li>` : '';
+    const title = f.factor < 0.97 ? 'Warum weniger?' : f.factor > 1.03 ? 'Warum mehr?' : 'Warum etwa gleich viel?';
+    $('cLocal').innerHTML = `Am Klickpunkt: <b>${speed(f.speed)} nach ${toward((f.dir + 360) % 360)}</b><br><small>${Math.round(f.factor * 100)} % der Strömung draußen · Tiefe ${f.depth.toFixed(0)} m</small>`
+      + `<div class="why"><b>${title}</b><br><small>Draußen ${speed(drive.speed)} × Tiefe ${factorText(byDepth)} × Küstenform ${factorText(byShape)} = ${speed(f.speed)}</small>`
+      + `<ul style="margin:4px 0;padding-left:18px">${reasons.join('') || '<li>Weder Tiefe noch Küstenform ändern hier viel.</li>'}${turned}</ul>`
+      + '<small>Die Zahlen stammen aus der Rechnung. Welches Hindernis genannt wird, leite ich aus der Lage ab.</small></div>';
+  }
+
+  async function update() {
+    const source = $('cSource').value, latest = history.at(-1);
+    if (source === 'radar' && !latest) {
+      $('cTime').textContent = 'Keine Radarmessung';
+      $('radarBadge').textContent = 'Keine Radarmessung verfügbar';
+      $('cValue').textContent = 'Wähle unten eine Annahme, um das Muster zu sehen.';
+      drive = null; current = null; lines.visible = map.visible = false;
+      return;
+    }
+    drive = source === 'radar' ? latest : { speed: 15 / MPM, dir: +source, cells: null };
+    current = await pattern(drive.dir);
+    if (source === 'radar') {
+      const age = (Date.now() - latest.time) / 3600000;
+      const when = `${clock.format(latest.time)} Uhr`;
+      $('cTime').textContent = `Gemessen: ${when} (vor ${age.toFixed(0)} h, Ortszeit)`;
+      $('radarBadge').innerHTML = `Radarmessung <b>${when}</b> (vor ${age.toFixed(0)} h): ${speed(latest.speed)} nach ${toward(latest.dir)}`;
+      $('cValue').innerHTML = `Draußen: <b>${speed(latest.speed)} nach ${toward(latest.dir)}</b>`
+        + (latest.speed < 0.2 ? '<br><small>Sehr schwach: Die Richtung ist dann wenig aussagekräftig.</small>' : '')
+        + (age > 12 ? '<br><small><b>Messung ist älter als 12 Stunden.</b></small>' : '');
+    } else {
+      $('cTime').textContent = 'Annahme, keine Messung';
+      $('radarBadge').innerHTML = `<b>Annahme, keine Messung:</b> ${speed(drive.speed)} nach ${toward(drive.dir)}`;
+      $('cValue').innerHTML = `Draußen: <b>${speed(drive.speed)} nach ${toward(drive.dir)}</b>`;
+    }
+    const mismatch = Math.abs(((current.dir - drive.dir + 540) % 360) - 180);
+    if (mismatch > 25) {
+      $('cValue').innerHTML += `<br><small><b>Vorsicht:</b> Für diese Richtung passt die Buchtrechnung schlecht (nächster Fall ${Math.round(mismatch)}° daneben).</small>`;
+    }
+    lines.visible = $('cLines').checked;
+    map.visible = !!$('cMap').value;
+    drawStream(field);
+    drawMap(current);
+    describe();
+  }
+
+  function chart() {
+    const CW = 300, PAD = 28, SH = 70, DH = 60, GAP = 12;
+    if (history.length < 2) { $('cChart').innerHTML = ''; return; }
+    const t0 = +history[0].time, t1 = +history.at(-1).time;
+    const x = (t) => PAD + (t - t0) / (t1 - t0) * (CW - PAD - 4);
+    const top = Math.max(20, Math.ceil(Math.max(...history.map((h) => h.speed * MPM)) / 10) * 10);
+    const ys = (v) => 8 + (1 - v / top) * (SH - 8), yd = (d) => SH + GAP + d / 360 * DH;
+    let svg = '';
+    for (const v of [0, top / 2, top]) svg += `<line class="grid" x1="${PAD}" x2="${CW - 4}" y1="${ys(v)}" y2="${ys(v)}"/><text x="${PAD - 4}" y="${ys(v) + 3}" text-anchor="end">${v}</text>`;
+    ['N', 'O', 'S', 'W', 'N'].forEach((n, k) => { svg += `<line class="grid" x1="${PAD}" x2="${CW - 4}" y1="${yd(k * 90)}" y2="${yd(k * 90)}"/><text x="${PAD - 4}" y="${yd(k * 90) + 3}" text-anchor="end">${n}</text>`; });
+    svg += `<path d="${history.map((h, i) => `${i ? 'L' : 'M'}${x(+h.time).toFixed(1)} ${ys(h.speed * MPM).toFixed(1)}`).join('')}" fill="none" stroke="#2a78d6" stroke-width="2"/>`;
+    for (const h of history) svg += `<circle cx="${x(+h.time).toFixed(1)}" cy="${yd(h.dir).toFixed(1)}" r="2" fill="#2a78d6"><title>${clock.format(h.time)}: ${speed(h.speed)} nach ${toward(h.dir)}</title></circle>`;
+    svg += `<text x="${PAD}" y="${SH + GAP + DH + 11}">${clock.format(history[0].time)}</text><text x="${CW - 4}" y="${SH + GAP + DH + 11}" text-anchor="end">${clock.format(history.at(-1).time)}</text>`;
+    $('cChart').setAttribute('viewBox', `0 0 ${CW} ${SH + GAP + DH + 14}`);
+    $('cChart').innerHTML = svg;
+  }
+
+  let loading = null;
+  const listeners = [];
+  async function refresh() {
+    $('cStatus').textContent = 'Lade Radarmessung …';
+    try {
+      history = await loadRadar();
+      $('cStatus').textContent = history.length ? '' : 'Der Radarserver liefert gerade keine brauchbaren Werte.';
+    } catch (err) {
+      $('cStatus').textContent = err.message;
+    }
+    chart();
+    await update();
+    listeners.forEach((f) => f());
+  }
+  $('cSource').onchange = async () => { await update(); listeners.forEach((f) => f()); };
+  $('cLines').onchange = (e) => { lines.visible = e.target.checked && !!drive; };
+  $('cMap').onchange = () => {
+    legend();
+    map.visible = !!$('cMap').value && !!drive;
+    if (current) drawMap(current);
+  };
+  $('cRadar').onchange = (e) => { offshore.visible = e.target.checked; if (drive) drawStream(field); };
+  $('cReload').onclick = refresh;
+
+  return {
+    setVisible(visible) {
+      group.visible = visible;
+      $('radarBadge').hidden = !visible;
+      if (visible) loading ??= refresh(); // erst beim ersten Oeffnen abrufen
+    },
+    // ---- fuer den Kursplaner: Stroemung in m/min und wohin
+    ensure() { return (loading ??= refresh()); },
+    onUpdate(f) { listeners.push(f); },
+    at(x, y) {
+      if (!drive || !current || x > halfX) return null;
+      const f = field(x, y);
+      return f ? { speed: f.speed * MPM, dir: (f.dir + 360) % 360 } : null;
+    },
+    pick(p) { clicked = { x: p.x, y: p.y }; describe(); },
+    eastEnd,
+  };
+}

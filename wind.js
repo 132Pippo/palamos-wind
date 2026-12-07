@@ -485,15 +485,15 @@ export async function initWind(ctx) {
 
   // Liefert die Gelaendewirkung samt Beschreibung, sonst null samt Begruendung.
   // Testfall: einheitlicher Wind, volle Wirkung. Vorhersage: raeumliches Modellfeld, nur Feinstruktur.
-  function terrainEffect() {
-    if (mode === 'raw' || !cases.length) return { effect: null, note: '' };
-    const wind = mode.startsWith('test:') ? { speed: 10, dir: +mode.slice(5) } : average(offshore.map((i) => data[model][i][t]));
+  function terrainEffect(view = mode) {
+    if (view === 'raw' || !cases.length) return { effect: null, note: '' };
+    const wind = view.startsWith('test:') ? { speed: 10, dir: +view.slice(5) } : average(offshore.map((i) => data[model][i][t]));
     if (!wind) return { effect: null, note: 'Keine Modelldaten für diesen Zeitpunkt.' };
     const best = cases.reduce((a, b) => (angleDiff(b.dir, wind.dir) < angleDiff(a.dir, wind.dir) ? b : a));
     if (angleDiff(best.dir, wind.dir) > 22.5) {
       return { effect: null, note: `Für Wind aus ${dirText(wind.dir)} ist noch nichts gerechnet (vorhanden: ${cases.map((c) => dirText(c.dir)).join(', ')}). Gezeigt wird die reine Vorhersage.` };
     }
-    const test = mode.startsWith('test:');
+    const test = view.startsWith('test:');
     const unrest = best.unrest ? ` Rechenschwankung: ${best.unrest.dreher.toFixed(1)}°, ${(best.unrest.staerke * 100).toFixed(1)} % – kleinere Unterschiede sind nicht aussagekräftig.` : '';
     if (!test) {
       const km = MODELS[model].km, key = `${best.dir}/${km}`;
@@ -612,11 +612,13 @@ export async function initWind(ctx) {
     $('wChart').innerHTML = svg;
   }
 
+  const listeners = [];
   function draw() {
     if (!times.length) return;
     drawLines();
     drawTable();
     drawChart();
+    listeners.forEach((f) => f());
   }
 
   const hourAt = (e) => {
@@ -682,6 +684,30 @@ export async function initWind(ctx) {
   await refresh();
 
   return {
+    setVisible(visible) { layer.visible = visible; },
+    // ---- fuer den Kursplaner
+    onUpdate(f) { listeners.push(f); },
+    ready: () => times.length > 0 && data[model].some((p) => p[t]),
+    label: () => `${MODELS[model].name}, ${fmtTime.format(times[t] * 1000)}`,
+    hasTerrain: () => cases.length > 0 && !!terrainEffect('terrain').effect,
+    // Modellwind an einem Ort, mit den Gelaende-Feinheiten wie in "Vorhersage + Gelaende"
+    at(x, y) {
+      if (this.cacheKey !== `${model}/${t}`) {
+        this.cacheKey = `${model}/${t}`;
+        this.field = modelField(isWater, points, data[model].map((p) => p[t]));
+        this.effect = terrainEffect('terrain').effect;
+      }
+      const wind = this.field(x, y);
+      if (!wind || !this.effect) return wind;
+      const e = this.effect.at(x, y);
+      return { speed: wind.speed * e.factor, dir: (wind.dir + e.turn + 360) % 360 };
+    },
+    // volle Gelaendewirkung fuer eine Windrichtung (fuer eine eigene Messung), falls gerechnet
+    terrain(dir) {
+      if (!cases.length) return null;
+      const best = cases.reduce((a, b) => (angleDiff(b.dir, dir) < angleDiff(a.dir, dir) ? b : a));
+      return angleDiff(best.dir, dir) > 22.5 ? null : terrainEffect(`test:${best.dir}`).effect?.at ?? null;
+    },
     // Klick ins Wasser waehlt den naechsten Messpunkt
     pick(p) {
       let best = null, dist = 1200;

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { initWind } from './wind.js';
+import { initCurrent } from './current.js';
+import { initCourse } from './course.js';
 
 const $ = (id) => document.getElementById(id);
 let base = 'data/';
@@ -203,8 +205,31 @@ async function main() {
   $('legend').innerHTML = '<b>Tiefe (m)</b>' + DEPTH.filter(([d]) => d <= Math.max(5, -meta.zmin) * 1.4)
     .map(([d, c]) => `<span><span class="sw" style="background:${c}"></span>${d}</span>`).join('');
 
-  let wind = null;
-  initWind({ world, meta, z, canopy, site }).then((w) => { wind = w; }).catch((e) => console.error(e));
+  let wind = null, current = null, layer = 'wind';
+  function showLayer(name) {
+    layer = name;
+    const sea = name === 'current';
+    wind?.setVisible(!sea);
+    current?.setVisible(sea);
+    $('windContent').hidden = sea;
+    $('curContent').hidden = !sea;
+    $('showWind').setAttribute('aria-pressed', String(!sea));
+    $('showCurrent').setAttribute('aria-pressed', String(sea));
+    $('layerTitle').innerHTML = sea ? 'Strömung <small>(Oberfläche)</small>' : 'Wind <small>(10 m Höhe)</small>';
+    $('wLines').closest('label').hidden = sea;
+  }
+  $('showWind').onclick = () => showLayer('wind');
+  $('showCurrent').onclick = () => showLayer('current');
+  let course = null;
+  const windReady = initWind({ world, meta, z, canopy, site }).then((w) => { wind = w; wind.setVisible(layer === 'wind'); }).catch((e) => console.error(e));
+  const currentReady = initCurrent({ world, meta, z, site }).then((c) => { current = c; $('layerButtons').hidden = !c; }).catch((e) => console.error(e));
+  initCourse({ scene, camera, dom: renderer.domElement, controls, meta, z, site, getWind: () => wind, getCurrent: () => current })
+    .then(async (c) => {
+      course = c;
+      await Promise.all([windReady, currentReady]);
+      wind?.onUpdate(() => course.update());       // Zeitregler oder Modellwechsel: Bahn neu auslegen
+      current?.onUpdate(() => course.update());
+    }).catch((e) => console.error(e));
 
   // Klick (ohne Ziehen) liest Tiefe bzw. Hoehe ab
   const ray = new THREE.Raycaster();
@@ -217,11 +242,16 @@ async function main() {
     if (!down || e.button !== 0 || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
     ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
     scene.updateMatrixWorld();
-    const hit = ray.intersectObject(terrain)[0];
+    let hit = ray.intersectObject(terrain)[0];
+    if (!hit && layer === 'current' && current) { // Radarflaeche oestlich des Modells
+      const point = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
+      if (point && point.x > sizeX / 2 && point.x < current.eastEnd && Math.abs(point.y) < sizeY / 2) current.pick(point);
+      return;
+    }
     if (!hit) return;
     marker.position.copy(hit.point);
     marker.visible = true;
-    wind?.pick(hit.point);
+    if (layer === 'wind') wind?.pick(hit.point); else current?.pick(hit.point);
     const col = Math.round((hit.point.x + sizeX / 2) / res), row = Math.round((sizeY / 2 - hit.point.y) / res);
     const i = row * W + col, u = col / (W - 1), v = row / (H - 1);
     const mix = (k) => {

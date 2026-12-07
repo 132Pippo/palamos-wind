@@ -9,7 +9,7 @@
   canvas { display: block; }
   [hidden] { display: none !important; }
   .panel { position: fixed; background: rgba(255,255,255,.93); border-radius: 8px; padding: 10px 12px; box-shadow: 0 2px 10px rgba(0,0,0,.18); }
-  #controls { top: 12px; left: 12px; width: 220px; }
+  #controls { top: 12px; left: 12px; width: 250px; max-height: calc(100% - 110px); overflow-y: auto; }
   #legend { left: 50%; transform: translateX(-50%); bottom: 12px; display: flex; gap: 8px; align-items: center; white-space: nowrap; padding: 6px 10px; }
   #wind { right: 12px; top: 12px; width: 300px; max-height: calc(100% - 44px); overflow-y: auto; }
   #wind select { font: inherit; }
@@ -22,7 +22,22 @@
   #wHelp summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
   #wHelp p { margin: 5px 0; }
   .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
-  #wChart { width: 100%; display: block; cursor: crosshair; }
+  #wChart, #cChart { width: 100%; display: block; }
+  #wChart { cursor: crosshair; }
+  #cChart text { font-size: 9px; fill: #52514e; }
+  #cChart .grid { stroke: #0000001a; }
+  #rBox { margin-top: 10px; border-top: 1px solid #16232e22; padding-top: 6px; }
+  #rBox input[type=number] { width: 4.2em; font: inherit; }
+  #rBox select { font: inherit; max-width: 100%; }
+  #rResult table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12px; }
+  #rResult th { text-align: left; font-weight: 500; color: #5a6a78; }
+  #rResult td { border-top: 1px solid #0001; padding: 2px 3px 2px 0; vertical-align: top; }
+  .warn { background: #fde8e6; border-radius: 6px; padding: 5px 7px; margin: 6px 0; }
+  #radarBadge { top: 12px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 13px; padding: 7px 12px; }
+  @media (max-width: 1100px) { #radarBadge { left: 12px; right: 12px; transform: none; white-space: normal; top: auto; bottom: 76px; } }
+  #layerButtons { display: flex; gap: 6px; margin-bottom: 8px; }
+  #layerButtons button { flex: 1; margin: 0; padding: 7px; border: 1px solid #16232e33; border-radius: 8px; background: #fff; color: inherit; }
+  #layerButtons button[aria-pressed=true] { background: #16232e; color: #fff; font-weight: 600; }
   #wChart text { font-size: 9px; fill: #52514e; }
   #wChart .grid { stroke: #0000001a; }
   #wChart .day { stroke: #00000026; stroke-dasharray: 2 3; }
@@ -30,7 +45,7 @@
   #wChart .hover { stroke: #16232e80; }
   #wTip { position: fixed; pointer-events: none; background: #fff; border-radius: 6px; padding: 6px 8px; box-shadow: 0 2px 10px #0004; font-size: 12px; z-index: 5; white-space: nowrap; }
   #info { left: 12px; bottom: 12px; min-width: 220px; }
-  #compass { position: fixed; top: 12px; left: 258px; width: 56px; height: 56px; }
+  #compass { position: fixed; top: 12px; left: 290px; width: 56px; height: 56px; }
   h1 { font-size: 15px; margin: 0 0 6px; }
   .fold h1 { cursor: pointer; user-select: none; }
   .fold h1::after { content: ' ▴'; color: #5a6a78; }
@@ -66,13 +81,30 @@
   <label><input type="checkbox" id="quality"> Grobe Tiefendaten markieren</label>
   <label><input type="checkbox" id="wLines" checked> Wind-Stromlinien</label>
   <button id="top">Draufsicht</button><button id="persp">Schrägansicht</button>
+  <div id="rBox">
+    <label><input type="checkbox" id="rShow"> <b>Regattabahn auslegen</b></label>
+    <div id="rPanel" hidden>
+      <label>Klasse: <select id="rClass"></select></label>
+      <label>Bahn: <select id="rBeats"><option value="2">Dreieck TW2</option><option value="3">Dreieck TW3</option><option value="4">Dreieck TW4</option></select></label>
+      <label>Sollzeit: <input type="number" id="rTarget" min="10" max="120" step="5"> min</label>
+      <label>Wind: <select id="rSource"><option value="forecast">Vorhersage (Zeitregler)</option><option value="own">eigene Messung</option></select></label>
+      <div id="rOwn" hidden><label><input type="number" id="rSpeed" value="10" min="2" max="35"> kn aus <input type="number" id="rDir" value="180" min="0" max="359" step="5"> °</label></div>
+      <label><input type="checkbox" id="rAxisAuto" checked> Achse folgt dem Wind: <input type="number" id="rAxis" min="0" max="359" step="5" disabled> °</label>
+      <label>Boote: <input type="number" id="rBoats" value="20" min="2" max="200"> · Linie je Boot <input type="number" id="rLine" value="1.25" min="1" max="2" step="0.05"> Längen</label>
+      <button type="button" id="rCenter">Bahn in die Bildmitte</button>
+      <p><small>Verschieben: an Tonne, Linie oder weißem Punkt ziehen. Startlinie nach Faustregel.</small></p>
+      <div id="rResult"></div>
+    </div>
+  </div>
   <p><small>Links ziehen: drehen · verschieben: Umschalt + links ziehen, Mausrad gedrückt ziehen, Pfeiltasten oder rechts ziehen · Rad drehen: zoomen · Klick: Tiefe/Höhe.<br>Am Handy: ein Finger dreht, zwei Finger verschieben und zoomen, antippen liest ab.<br><b>Nicht zur Navigation verwenden.</b> Private, ungeprüfte Modellrechnung ohne Gewähr.</small></p>
   <details><summary><small>Datenquellen</small></summary><small id="sources"></small></details>
 </div>
 <div class="panel" id="info">Ins Modell klicken, um Tiefe oder Höhe abzulesen.</div>
 <div class="panel" id="legend"></div>
 <div class="panel fold" id="wind">
-  <h1>Wind <small>(10 m Höhe)</small></h1>
+  <h1 id="layerTitle">Wind <small>(10 m Höhe)</small></h1>
+  <div id="layerButtons" hidden><button type="button" id="showWind" aria-pressed="true">Wind</button><button type="button" id="showCurrent" aria-pressed="false">Strömung</button></div>
+  <div id="windContent">
   <div><b id="wTime">–</b></div>
   <input type="range" id="wSlider" step="1" aria-label="Zeitpunkt">
   <label>Stromlinien: <select id="wModel"></select></label>
@@ -102,8 +134,31 @@
   <svg id="wChart"></svg>
   <small id="wStatus"></small><br><button id="wReload">Neu laden</button>
   <p><small>Modellwerte, zwischen den Punkten geglättet. <b>Geländewirkung nur in den Ansichten „+ Gelände“ und „Testfall …“: vorläufige OpenFOAM-Rechnung, nicht an Messungen geprüft.</b> Wetterdaten: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)</small></p>
+  </div>
+  <div id="curContent" hidden>
+    <div><b id="cTime">–</b></div>
+    <div id="cValue"></div>
+    <label>Antrieb: <select id="cSource"></select></label>
+    <label>Farbkarte: <select id="cMap"><option value="speed">Wie viel? (% von draußen)</option><option value="cause">Warum? (Ursache)</option><option value="">keine</option></select></label>
+    <label><input type="checkbox" id="cLines" checked> Strömungslinien</label>
+    <label><input type="checkbox" id="cRadar"> Radar-Messfeld draußen zeigen</label>
+    <div><small id="cLegend"></small></div>
+    <div id="cLocal"></div>
+    <div><small>Radar, letzte 24 Stunden: oben m/min, unten wohin</small></div>
+    <svg id="cChart"></svg>
+    <details><summary><small><b>Was sehe ich hier?</b></small></summary><small>
+      <p><b>Warum läuft es nicht überall gleich?</b> Zwei Ursachen. <b>Flaches Wasser:</b> Der Boden bremst; bei 8 m Tiefe läuft nur etwa halb so viel wie bei 30 m. <b>Küstenform:</b> In Buchten und hinter Kaps oder Molen läuft das Wasser vorbei statt hinein; um Vorsprünge und Untiefen herum wird es schneller. Die Karte „Warum?“ zeigt, was wo überwiegt, ein Klick nennt beide Anteile.</p>
+      <p><b>Radar-Messfeld</b> (einschaltbar): gemessene Oberflächenströmung vom Küstenradar. Zwischen Modellrand und Radar gibt es keine Werte; leere Stellen sind Messlücken.</p>
+      <p><b>In der Bucht:</b> <i>berechnet</i>, nicht gemessen. Angetrieben vom Radarwert draußen: Flaches Wasser bremst, Wasser weicht Land und Untiefen aus. Ab 30 m Tiefe bremst der Boden nicht mehr.</p>
+      <p><b>Nicht enthalten:</b> Wirbel hinter Kaps und Molen, direkte Windströmung, Wellen. Die Rechnung ist nicht überprüft, auch die Annahme, dass die Strömung von draußen in die Bucht hineinreicht.</p>
+      <p><b>„Nach“:</b> Bei der Strömung steht, wohin das Wasser fließt (beim Wind, woher er kommt).</p>
+    </small></details>
+    <small id="cStatus"></small><br><button id="cReload">Neu laden</button>
+    <p><small>Radardaten: <a href="https://www.icatmar.cat" target="_blank" rel="noopener">ICATMAR</a> (CC BY 4.0)</small></p>
+  </div>
 </div>
 <div id="wTip" hidden></div>
+<div class="panel" id="radarBadge" hidden></div>
 <svg id="compass" viewBox="-28 -28 56 56" aria-label="Nordpfeil">
   <circle r="26" fill="#ffffffee"/>
   <g id="needle"><path d="M0-20 L6 2 L-6 2Z" fill="#c0392b"/><path d="M0 20 L6 2 L-6 2Z" fill="#95a5a6"/><text y="-8" text-anchor="middle" font-size="9" fill="#fff">N</text></g>
