@@ -83,7 +83,7 @@ async function main() {
   controls.minDistance = 80;
   // Wie bei Google Maps: links bzw. ein Finger verschiebt; Mausrad gedrueckt, rechts oder Umschalt+links dreht und kippt
   controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
-  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: null };      // zwei Finger: siehe gesten.js
+  controls.touches = { ONE: null, TWO: null };                 // Touch: siehe gesten.js
   controls.screenSpacePanning = false;                          // ueber die Karte schieben, nicht in die Luft
   initGestures({ dom: renderer.domElement, camera, controls });
   controls.keyPanSpeed = 40;
