@@ -41,7 +41,7 @@ function chooseSite(sites) {
   let saved = null;
   try { saved = localStorage.getItem('revier'); } catch { /* ohne Speicher weiter */ }
   const wanted = new URLSearchParams(location.search).get('site') || saved;
-  return sites.find((s) => s.id === wanted) ?? sites[0];
+  return sites.find((s) => s.id === wanted) ?? sites.find((s) => s.id === 'duemmer') ?? sites[0];
 }
 
 async function main() {

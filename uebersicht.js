@@ -18,6 +18,7 @@ const PLACE = {                       // Abfragepunkt auf dem Wasser
   duemmer: { lat: 52.515, lon: 8.335, cell: 'nearest', marine: null },
   steinhude: { lat: 52.470, lon: 9.330, cell: 'nearest', marine: null },
   zwischenahn: { lat: 53.199, lon: 8.016, cell: 'nearest', marine: null },
+  aarhus: { lat: 56.165, lon: 10.29, cell: 'sea', marine: [56.165, 10.29] },
   torbole: { lat: 45.858, lon: 10.866, cell: 'nearest', marine: null },
 };
 // zusaetzlich zu den feinen Modellen des Reviers: Modelle, die weiter als eine Woche reichen

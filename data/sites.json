@@ -1,6 +1,71 @@
 {
  "sites": [
   {
+   "id": "aarhus",
+   "name": "Aarhus",
+   "label": "Aarhus (Aarhus Bugt, Dänemark)",
+   "timezone": "Europe/Copenhagen",
+   "models": [
+    {
+     "id": "dmi_harmonie_arome_europe",
+     "name": "HARMONIE DMI",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#2a78d6",
+     "fine": true
+    },
+    {
+     "id": "dwd_icon_d2",
+     "name": "ICON-D2",
+     "grid": "2 km",
+     "km": 2.2,
+     "color": "#eb6834",
+     "fine": true
+    },
+    {
+     "id": "metno_nordic",
+     "name": "MET Nordic",
+     "grid": "1 km",
+     "km": 1,
+     "color": "#1baf7a",
+     "fine": true
+    },
+    {
+     "id": "knmi_harmonie_arome_europe",
+     "name": "HARMONIE KNMI",
+     "grid": "5,5 km",
+     "km": 5.5,
+     "color": "#eda100",
+     "fine": false
+    },
+    {
+     "id": "ecmwf_ifs",
+     "name": "ECMWF",
+     "grid": "9 km",
+     "km": 9,
+     "color": "#e87ba4",
+     "fine": false
+    }
+   ],
+   "attribution": [
+    "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
+    "Wassertiefe (grob, ca. 115 m): <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>.",
+    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
+   ],
+   "waterKind": "sea",
+   "hasDepth": true,
+   "station": {
+    "provider": "dmi",
+    "code": "06073",
+    "name": "Sletterhage Fyr (DMI)",
+    "lat": 56.0954,
+    "lon": 10.5134,
+    "where": "Station am Leuchtturm Sletterhage am Ausgang der Bucht, rund 17 km südöstlich",
+    "credit": "Danmarks Meteorologiske Institut (CC BY 4.0)",
+    "url": "https://www.dmi.dk/friedata"
+   }
+  },
+  {
    "id": "duemmer",
    "name": "Dümmer",
    "label": "Dümmer (Niedersachsen)",

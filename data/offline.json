@@ -1,13 +1,13 @@
 {
  "app": {
   "./": "",
-  "app.js": "3ea542156bb6",
+  "app.js": "b1808696330b",
   "areas.js": "1959c0e6a474",
   "course.js": "4993ec77ce59",
   "current.js": "081b15517431",
   "data/classes.json": "8c54e71a9c4a",
   "data/modellhinweise.json": "a308b2ee2f53",
-  "data/sites.json": "de40b47a75c5",
+  "data/sites.json": "d20e8fe3af17",
   "dmi.js": "608cd61252a2",
   "ebenen.js": "329d2b9610b8",
   "fluesse.js": "e2d1d185c187",
@@ -26,7 +26,7 @@
   "revierwahl.js": "89926f8c6bdf",
   "station.js": "b9e8f4859f5f",
   "stationmarke.js": "ccf17b6aac24",
-  "uebersicht.js": "b7547d6f3aa9",
+  "uebersicht.js": "5a7ba21342b2",
   "vendor/OrbitControls.js": "09d3d988419b",
   "vendor/three.core.js": "1d4701bd2f23",
   "vendor/three.module.js": "f7cfa843487e",
@@ -35,6 +35,14 @@
   "windfarben.js": "275f33858856"
  },
  "sites": {
+  "aarhus": {
+   "data/aarhus/buildings.json": "9e7c44b6833b",
+   "data/aarhus/canopy.bin": "f06e7414ebb6",
+   "data/aarhus/current.json": "cce962e2b99d",
+   "data/aarhus/meta.json": "b65f220776ab",
+   "data/aarhus/source.bin": "72f5248f284d",
+   "data/aarhus/terrain.bin": "4c9c1c204ee1"
+  },
   "duemmer": {
    "data/duemmer/buildings.json": "57a12deb6a63",
    "data/duemmer/canopy.bin": "eb3c687c9b98",
