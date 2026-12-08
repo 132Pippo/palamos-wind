@@ -1,10 +1,10 @@
-// Touch-Steuerung: zwei Finger verschieben, drehen (verdrehen) und zoomen (auseinander/zusammen),
-// ein Finger kippt (hoch oder runter). Beim Versetzen der Bahn schiebt ein Finger (das macht OrbitControls).
+// Zwei Finger wie bei Google Maps: verdrehen = Karte drehen, auseinander/zusammen = zoomen,
+// beide gemeinsam hoch oder runter = kippen. Ein Finger verschiebt (das macht OrbitControls).
 import * as THREE from 'three';
 
 export function initGestures({ dom, camera, controls }) {
   const fingers = new Map();
-  let start = null, last = null, moving = false, several = false;
+  let start = null, mode = null, last = null;
   const up = new THREE.Vector3(0, 0, 1);
   const ray = new THREE.Raycaster(), plane = new THREE.Plane(up, 0);
 
@@ -53,45 +53,37 @@ export function initGestures({ dom, camera, controls }) {
 
   dom.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'touch') return;
-    if (e.isPrimary) { fingers.clear(); several = false; }   // neuer Griff: nichts Altes mitschleppen
+    if (e.isPrimary) fingers.clear();                       // neuer Griff: nichts Altes mitschleppen
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    moving = false;
-    if (fingers.size > 1) several = true;
-    start = last = fingers.size === 2 ? structuredClone(pair()) : fingers.size === 1 ? { x: e.clientX, y: e.clientY } : null;
+    start = last = null;
+    mode = null;
+    if (fingers.size === 2) start = last = structuredClone(pair());
   });
   addEventListener('pointermove', (e) => {
     const finger = fingers.get(e.pointerId);
     if (!finger) return;
     finger.x = e.clientX;
     finger.y = e.clientY;
-    if (!start || !controls.enabled) return;
-    if (fingers.size === 2) {
-      const now = pair();
-      if (!moving) {                                          // erst nach ein paar Pixeln, damit nichts zittert
-        const spread = Math.abs(now.size - start.size);
-        const turned = Math.abs(Math.atan2(Math.sin(now.angle - start.angle), Math.cos(now.angle - start.angle))) * start.size / 2;
-        if (Math.max(spread, turned, Math.hypot(now.x - start.x, now.y - start.y)) < 8) return;
-        moving = true;
-      } else {
-        pinch(now);
-      }
+    if (fingers.size !== 2 || !start || !controls.enabled) return;
+    const now = pair();
+    if (!mode) {                                            // erst nach ein paar Pixeln entscheiden
+      const da = { x: now.a.x - start.a.x, y: now.a.y - start.a.y }, db = { x: now.b.x - start.b.x, y: now.b.y - start.b.y };
+      const spread = Math.abs(now.size - start.size);
+      const turned = Math.abs(Math.atan2(Math.sin(now.angle - start.angle), Math.cos(now.angle - start.angle))) * start.size / 2;
+      const together = da.y * db.y > 0 && Math.abs(da.y) > Math.abs(da.x) && Math.abs(db.y) > Math.abs(db.x);
+      if (together && Math.min(Math.abs(da.y), Math.abs(db.y)) > 12 && spread < 25 && turned < 20 && controls.enableRotate) mode = 'tilt';
+      else if (spread > 18 || turned > 18 || Math.hypot(now.x - start.x, now.y - start.y) > 40) mode = 'pinch';
+      else return;
       last = structuredClone(now);
       return;
     }
-    // ein Finger: nicht, wenn gerade zwei im Spiel waren (der zweite hebt selten gleichzeitig ab)
-    if (fingers.size !== 1 || several || controls.touches.ONE !== null || !controls.enableRotate) return;
-    if (!moving) {                                            // ein Antippen soll weiter Werte ablesen
-      if (Math.abs(finger.y - start.y) < 8) return;
-      moving = true;
-    } else {
-      tilt(finger.y - last.y);
-    }
-    last = { x: finger.x, y: finger.y };
+    if (mode === 'tilt') tilt(now.y - last.y); else pinch(now);
+    last = structuredClone(now);
   });
   const lift = (e) => {
     if (!fingers.delete(e.pointerId)) return;
     start = last = null;
-    moving = false;
+    mode = null;
   };
   addEventListener('pointerup', lift);
   addEventListener('pointercancel', lift);
