@@ -2,7 +2,7 @@
 // in der Bucht die eigene Rechnung (scripts/06_current.py)
 import * as THREE from 'three';
 import { BOX, loadRadar, loadForecast } from './icatmar.js';
-import { loadDmi } from './dmi.js';
+import { loadDmi, loadDmiGrid, gridAt } from './dmi.js';
 
 const RADAR_FRESH = 4 * 3600000;    // so lange gilt in "nach Zeitregler" noch die letzte Messung
 const MPM = 1852 / 60;              // kn -> Meter pro Minute (Anzeige)
@@ -23,6 +23,9 @@ function cause(factor, depth, hmax, base) {
   const byDepth = depthShare(depth, hmax, base), byShape = factor / byDepth; // factor = byDepth * byShape
   return byDepth <= byShape ? 0 : 1;
 }
+// Farbkarte, wenn das Feld direkt aus dem Meeresmodell kommt: Staerke in Meter pro Minute
+const AMOUNT = [[10, '#174a8c', 'unter 10'], [20, '#2a78d6', '10–20'], [30, '#79aae6', '20–30'], [45, '#d9d8d4', '30–45'],
+  [60, '#ec8483', '45–60'], [Infinity, '#c23b3a', 'über 60 m/min']];
 const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 const $ = (id) => document.getElementById(id);
 const toward = (d) => `${COMPASS[Math.round(d / 22.5) % 16]} (${Math.round(d) % 360}°)`;
@@ -45,6 +48,7 @@ export async function initCurrent({ world, meta, z, site }) {
   // Sonst gibt man Richtung und Staerke selbst vor.
   const live = index.live ?? true;
   const dmi = index.forecast ?? null, radar = live && !dmi;
+  const box = dmi?.grid ?? null;    // Oeresund: Verteilung direkt aus dem Gitter des DMI statt eigener Rechnung
   const OUT = radar ? 'draußen' : dmi ? 'an der Bezugsstelle' : 'in der Rinne';
   const OUT_CAP = OUT[0].toUpperCase() + OUT.slice(1);
   const wie = radar ? 'wie draußen' : dmi ? 'wie an der Bezugsstelle' : 'wie in der Rinne';
@@ -57,6 +61,8 @@ export async function initCurrent({ world, meta, z, site }) {
   const halfX = meta.width * meta.res / 2, halfY = meta.height * meta.res / 2;
   const toX = (lon) => ((lon - nw[0]) / (ne[0] - nw[0]) - 0.5) * (W - 1) * res;
   const toY = (lat) => (0.5 - (nw[1] - lat) / (nw[1] - sw[1])) * (H - 1) * res;
+  const toLon = (x) => nw[0] + (x / ((W - 1) * res) + 0.5) * (ne[0] - nw[0]);
+  const toLat = (y) => nw[1] - (0.5 - y / ((H - 1) * res)) * (nw[1] - sw[1]);
   const depthAt = (x, y) => {
     const col = Math.round(x / res + (W - 1) / 2), row = Math.round((H - 1) / 2 - y / res);
     return col < 0 || row < 0 || col >= W || row >= H ? null : Math.max(0, -z[row * W + col]);
@@ -307,6 +313,11 @@ export async function initCurrent({ world, meta, z, site }) {
   function drawMap(p) {
     const image = g.createImageData(index.cols, index.rows);
     for (let k = 0; k < index.cols * index.rows; k++) {
+      if (box) {
+        const f = field(-halfX + (k % index.cols + 0.5) * index.res, halfY - (Math.floor(k / index.cols) + 0.5) * index.res);
+        if (f) image.data.set([...rgb(AMOUNT.find(([limit]) => f.speed * MPM < limit)[1]), 200], k * 4);
+        continue;
+      }
       const f = p.factor[k];
       if (f < 0) continue;
       if ($('cMap').value === 'cause') {
@@ -323,7 +334,8 @@ export async function initCurrent({ world, meta, z, site }) {
   const swatch = (c, text) => `<span style="white-space:nowrap"><span class="sw" style="background:${c}"></span>${text}</span>`;
   const legend = () => {
     const kind = $('cMap').value;
-    const colors = kind === 'cause' ? CAUSES.map(([c, text]) => swatch(c, text)) : kind === 'speed' ? CLASSES.map(([, c, text]) => swatch(c, text)) : [];
+    const colors = kind === 'cause' ? CAUSES.map(([c, text]) => swatch(c, text))
+      : kind === 'speed' ? (box ? AMOUNT : CLASSES).map(([, c, text]) => swatch(c, text)) : [];
     $('cLegend').innerHTML = colors.join(' ').replace('wie draußen', wie) + '<br><span>Linien: </span>' + SPEED.map(([v, c]) => `<span style="white-space:nowrap"><span class="sw" style="background:${c}"></span>${v}</span>`).join(' ') + ' m/min';
   };
   legend();
@@ -333,11 +345,18 @@ export async function initCurrent({ world, meta, z, site }) {
   let forecast = [], when = null, shown = '', run = 0;
   const ASSUMED = dmi ? 10 : 15;          // m/min
   if (!radar) for (const o of $('cMap').options) o.textContent = o.textContent.replace('von draußen', dmi ? 'der Bezugsstelle' : 'der Rinne');
+  if (box) {
+    $('cMap').querySelector('[value=cause]').remove();
+    $('cMap').querySelector('[value=speed]').textContent = 'Wie viel? (m/min)';
+    document.querySelector('#curContent details p.dmi').innerHTML = '<b>Woher kommen die Werte?</b> Direkt aus der Prognose des Dänischen Meteorologischen Instituts (DKSS, stündlich, rund 5 Tage). Das Modell rechnet Punkte etwa alle 900 m, dazwischen mittelt die App. Details am Ufer, an Molen und Landspitzen sind damit nicht aufgelöst. Es ist eine Modellrechnung, keine Messung.';
+  }
   $('cSource').innerHTML = !live
     ? index.cases.map((c) => `<option value="${c.dir}">${c.name ?? `nach ${COMPASS[Math.round(c.dir / 22.5) % 16]}`}</option>`).join('') + '<option value="off">kein Strom</option>'
     : (radar ? '<option value="auto">nach Zeitregler (Radar, später Prognose)</option><option value="radar">letzte Radarmessung</option>' : '')
     + '<option value="forecast">Prognose zum Zeitregler</option>'
-    + [0, 45, 90, 135, 180, 225, 270, 315].map((d) => `<option value="${d}">Annahme: ${ASSUMED} m/min nach ${COMPASS[d / 22.5]}</option>`).join('');
+    // eigene Annahmen brauchen die gerechnete Verteilung, die es mit dem DMI-Gitter nicht gibt
+    + (box ? [] : [0, 45, 90, 135, 180, 225, 270, 315])
+      .map((d) => `<option value="${d}">Annahme: ${ASSUMED} m/min nach ${COMPASS[d / 22.5]}</option>`).join('');
 
   function radarField(x, y) {
     let sum = 0, u = 0, v = 0, nearest = Infinity;
@@ -355,6 +374,10 @@ export async function initCurrent({ world, meta, z, site }) {
     if (x > halfX) return drive.cells && offshore.visible ? radarField(x, y) : null;
     const depth = depthAt(x, y);
     if (!depth || depth < 0.5) return null;
+    if (box) {
+      const f = gridAt(drive.grid, toLon(x), toLat(y));
+      return f && { ...f, depth };
+    }
     const s = sample(current, x, y);
     return s ? { speed: drive.speed * s.factor, dir: drive.dir + s.turn, factor: s.factor, turn: s.turn, depth } : null;
   }
@@ -368,6 +391,10 @@ export async function initCurrent({ world, meta, z, site }) {
     }
     const f = field(clicked.x, clicked.y);
     if (!f) { $('cLocal').textContent = 'Hier ist Land oder keine Rechnung.'; return; }
+    if (box) {
+      $('cLocal').innerHTML = `Am Klickpunkt: <b>${speed(f.speed)} nach ${toward(f.dir)}</b><br><small>DMI-Modell, Tiefe ${f.depth.toFixed(0)} m</small>`;
+      return;
+    }
     const byDepth = depthShare(f.depth, index.hmax, index.ref_depth), byShape = f.factor / byDepth;
     const percent = (v) => `${v >= 1 ? '+' : '−'}${Math.abs(Math.round((v - 1) * 100))} %`;
     const factorText = (v) => v.toFixed(2).replace('.', ',');
@@ -429,7 +456,7 @@ export async function initCurrent({ world, meta, z, site }) {
       drive = null; current = null; lines.visible = map.visible = false;
       return true;
     }
-    const next = await pattern(value.dir);
+    const next = box ? { dir: value.dir } : await pattern(value.dir);
     if (ticket !== run) return false;               // inzwischen wurde etwas anderes gewaehlt
     shown = key;
     drive = value; current = next;
@@ -500,7 +527,7 @@ export async function initCurrent({ world, meta, z, site }) {
       return refreshView();
     }
     $('cStatus').textContent = dmi ? 'Lade Prognose vom DMI …' : 'Lade Radarmessung und Prognose …';
-    const [measured, model] = await Promise.allSettled(dmi ? [Promise.resolve([]), loadDmi(dmi.point)] : [loadRadar(), loadForecast()]);
+    const [measured, model] = await Promise.allSettled(dmi ? [Promise.resolve([]), box ? loadDmiGrid(box, dmi.point) : loadDmi(dmi.point)] : [loadRadar(), loadForecast()]);
     history = measured.status === 'fulfilled' ? measured.value : [];
     forecast = model.status === 'fulfilled' ? model.value : [];
     $('cStatus').textContent = [
