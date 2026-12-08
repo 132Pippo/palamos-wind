@@ -118,6 +118,9 @@ function body() {
   const light = (v) => Math.min(0.45, Math.max(0, v - 20) / 20);
   const tint = (v) => `rgb(${blend(WIND, v).map((c) => Math.round(c + (255 - c) * light(v)))})`;
   const wind = (v) => (v == null ? none : { html: fixed(v), bg: tint(v), cls: 'val' });
+  // Im Vergleich: oben der Wind, darunter die Boee, jede Haelfte in ihrer eigenen Windfarbe
+  const gusty = (v, g) => (v == null || g == null ? wind(v)
+    : { html: `${fixed(v)}<span>${fixed(g)}</span>`, bg: `linear-gradient(${tint(v)} 55%, ${tint(g)} 55%)`, cls: 'val zwei' });
   // zuerst eine Zeile Wetter: Gewitter und Regen sollen ohne Scrollen zu sehen sein
   let out = row('Wetter', (i) => {
     const s = summary(list.map((m) => d[m]), i);
@@ -127,17 +130,17 @@ function body() {
     if (s.wet) return { html: `${sky(s.cloud)}<sup>💧</sup>` };
     return { html: sky(s.cloud) };
   });
-  out += section('Wind in Knoten');
+  out += section(single ? 'Wind in Knoten' : 'Wind und Böen in Knoten');
   const past = (i) => measured.get(Math.floor(times[i] / 3600));
   const station = (label, cell) => (measured.size ? row(label, (i) => { const m = past(i); return m ? cell(m) : { html: '' }; }).replace('<tr>', '<tr class="mess">') : '');
-  out += station('gemessen', (m) => wind(m.speed));
+  out += station('gemessen', (m) => (single ? wind(m.speed) : gusty(m.speed, m.gust)));
   if (single) {
     out += row('Wind', (i) => wind(d[state.model].speed[i]));
     out += row('Böen', (i) => wind(d[state.model].gust[i]));
     out += row('aus', (i) => (d[state.model].dir[i] == null ? none : { html: arrow(d[state.model].dir[i]) }));
     out += row('Grad', (i) => (d[state.model].dir[i] == null ? none : { html: `<small>${Math.round(d[state.model].dir[i])}°</small>` }));
   } else {
-    for (const m of list) out += row(name(m), (i) => wind(d[m].speed[i]));
+    for (const m of list) out += row(name(m), (i) => gusty(d[m].speed[i], d[m].gust[i]));
     out += section('Windrichtung');
     out += station('gemessen', (m) => ({ html: arrow(m.dir) }));
     for (const m of list) out += row(name(m), (i) => (d[m].dir[i] == null ? none : { html: arrow(d[m].dir[i]) }));
@@ -260,7 +263,7 @@ function select(c) {
   $('points').innerHTML = here.map((e) => `<circle cx="${x}" cy="${TOP + (1 - e.v / yMax) * (CH - TOP - BOTTOM)}" r="4" fill="${models[e.m].color}"/>`).join('');
   // Legende ueber dem Diagramm: im Vergleich je Modell der Wert zur gewaehlten Zeit
   $('key').innerHTML = state.model < 0
-    ? here.map((e) => `<span><span class="dot" style="background:${models[e.m].color}"></span>${models[e.m].short} <b>${Math.round(e.v)}</b></span>`).join('')
+    ? here.map((e) => `<span><span class="dot" style="background:${models[e.m].color}"></span>${models[e.m].short} <b>${Math.round(e.v)}</b>${e.g == null ? '' : `/${Math.round(e.g)}`}</span>`).join('')
     : `<span style="color:${models[state.model].color}">▬ Wind</span><span style="color:${models[state.model].color}">┄ Böen</span>`;
 
   for (const b of $('days').children) {
