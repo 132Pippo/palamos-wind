@@ -8,6 +8,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="theme-color" content="#16232e">
+<meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe0ee; font: 14px/1.45 system-ui, sans-serif; color: #16232e; }
@@ -139,6 +140,33 @@
   }
   .mbox { margin: 5px 0; padding: 6px 8px; background: #16232e0d; border-radius: 8px; }
   .mnote { color: #5a6a78; }
+
+  /* ------------------------------------------------ Dunkel: nur Menues und Leisten, die Karte bleibt hell */
+  @media (prefers-color-scheme: dark) {
+    html, body { color: #e4ecf2; }
+    .panel, #dock, #timebar, #layers .liste, #wTip { background: rgba(17,24,31,.96); }
+    button, select, input[type=number] { background: #1b252e; border-color: #ffffff33; }
+    button[aria-pressed=true], button.primary, .ansicht [aria-current] { background: #d6e3ee; color: #0a0f14; border-color: #d6e3ee; }
+    .ansicht { background: #1b252e; border-color: #d6e3ee; }
+    small, h2, th, .mnote, .step .unit { color: #94a5b4; }
+    details, #tabs { border-color: #ffffff1f; }
+    .facts span, .tip, .why, .mbox, #wTable tr.on { background: #ffffff12; }
+    .warn, .facts span.bad { background: #4d2522; }
+    td { border-top-color: #ffffff17; }
+    #wChart text, #cChart text { fill: #a9b8c5; }
+    #wChart .grid, #cChart .grid { stroke: #ffffff1f; }
+    #wChart .day { stroke: #ffffff30; }
+    #wChart .hover { stroke: #ffffff80; }
+    #grip::before { background: #ffffff50; }
+    #wDayChips button.weekend:not([aria-pressed=true]) { color: #ff9580; }
+    #wBoostNote { color: #ff9580 !important; }
+    #compass circle { fill: #11181fee; }
+    #layers .liste button::after { background: radial-gradient(circle at 10px 10px, #fff 8px, #4a5864 8.5px); }
+    #layers .liste button[aria-checked=true]::after { background: radial-gradient(circle at 24px 10px, #0a0f14 8px, #d6e3ee 8.5px); }
+  }
+  @media (prefers-color-scheme: dark) and (max-width: 700px) {
+    #timebar { background: none; border-top-color: #ffffff1f; }
+  }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js" } }

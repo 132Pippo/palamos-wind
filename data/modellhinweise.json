@@ -1,0 +1,47 @@
+{
+ "duemmer": {
+  "station": "Diepholz",
+  "stunden": 1874,
+  "von": "2025-12-01",
+  "bis": "2026-11-30",
+  "saetze": [
+   "Am nächsten an der Messung: ICON-D2 und ECMWF (im Mittel 1,4 kn daneben), die anderen 1,8 bis 2,0 kn.",
+   "HAR DMI, ICON-EU und ICON glob. sagen meist 1,3 bis 1,5 kn zu wenig an.",
+   "GFS sagt meist 1,2 kn zu viel an.",
+   "Bei Nordwind sagt ICON-D2 eher zu viel an."
+  ]
+ },
+ "rantzausminde": {
+  "station": "Tåsinge",
+  "stunden": 1922,
+  "von": "2025-12-01",
+  "bis": "2026-11-30",
+  "saetze": [
+   "Am nächsten an der Messung: HAR DMI, ICON glob., ICON-D2, HAR KNMI und ECMWF (im Mittel 1,9 kn daneben), die anderen 2,5 bis 3,3 kn.",
+   "GFS, AROME und ICON-D2 sagen meist 1,2 bis 2,7 kn zu viel an.",
+   "Bei Südwind misst die Station deutlich weniger, als alle guten Modelle ansagen. Vermutlich liegt das an ihrem Standort."
+  ]
+ },
+ "steinhude": {
+  "station": "Wunstorf",
+  "stunden": 1923,
+  "von": "2025-12-01",
+  "bis": "2026-11-30",
+  "saetze": [
+   "Am nächsten an der Messung: GFS und ICON-D2 (im Mittel 1,5 kn daneben), die anderen 1,8 bis 2,7 kn.",
+   "HAR DMI, ICON glob., ECMWF, ICON-EU und ICON-D2 sagen meist 1,1 bis 2,5 kn zu wenig an."
+  ]
+ },
+ "warnemuende": {
+  "station": "Warnemünde",
+  "stunden": 1926,
+  "von": "2025-12-01",
+  "bis": "2026-11-30",
+  "saetze": [
+   "Am nächsten an der Messung: HAR DMI, ICON-D2 und ICON glob. (im Mittel 2,1 kn daneben), die anderen 2,5 bis 2,7 kn.",
+   "ICON-EU, ECMWF und ICON-D2 sagen meist 1,2 bis 2,2 kn zu wenig an.",
+   "Bei Nordwind sagt ICON glob. eher zu wenig an.",
+   "Bei Ost- und Südwind sagt HAR DMI eher zu viel an."
+  ]
+ }
+}

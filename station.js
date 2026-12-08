@@ -1,7 +1,7 @@
 import { WIND, blend } from './windfarben.js';
 
-// Messwerte einer Wetterstation, bis 7 Tage zurueck. Quellen: Meteotrentino (Torbole) und Deutscher
-// Wetterdienst ueber Bright Sky (Warnemuende), beides offene Daten
+// Messwerte einer Wetterstation, bis 7 Tage zurueck. Offene Daten: Meteotrentino (Torbole), Deutscher
+// Wetterdienst ueber Bright Sky, DMI (Rantzausminde) und SMHI (Raa)
 const KN = 1.94384;
 const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const compass = (d) => COMPASS[Math.round(d / 22.5) % 16];
@@ -9,6 +9,8 @@ export const compass = (d) => COMPASS[Math.round(d / 22.5) % 16];
 // station: { code, name }; hours bis 168. Liefert [{ time, speed, gust, dir }] in Knoten, alt nach neu
 export async function loadStation(station, hours = 48) {
   if (station.provider === 'dwd') return loadDwd(station, hours);
+  if (station.provider === 'dmi') return loadDmiStation(station, hours);
+  if (station.provider === 'smhi') return loadSmhi(station, hours);
   const url = `https://dati.meteotrentino.it/service.asmx/datiRealtimeUnaStazione?stazione=${station.code}&h=${hours}`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Station antwortet nicht (HTTP ${response.status})`);
@@ -39,6 +41,39 @@ async function loadDwd(station, hours) {
   const w = latest?.weather;
   if (w) rows.push(row(w.timestamp, w.wind_speed_10, w.wind_direction_10, w.wind_gust_speed_10));
   return rows.filter((r) => r && r.time <= now).sort((a, b) => a.time - b.time);
+}
+
+// Mehrere Reihen { Zeit -> Wert in m/s bzw. Grad } zu den Zeilen der App zusammensetzen
+function combine(speed, dir, gust) {
+  return [...speed].filter(([time]) => dir.has(time))
+    .map(([time, v]) => ({ time: new Date(time), speed: v * KN, gust: gust.has(time) ? gust.get(time) * KN : null, dir: dir.get(time) }))
+    .sort((a, b) => a.time - b.time);
+}
+
+// Daenischer Wetterdienst: alle 10 Minuten. Der Dienst antwortet gelegentlich mit 502, dann einmal wiederholen
+async function loadDmiStation(station, hours) {
+  const since = new Date(Date.now() - hours * 3600000).toISOString().slice(0, 19);
+  const series = async (parameter) => {
+    const url = `https://opendataapi.dmi.dk/v2/metObs/collections/observation/items?stationId=${station.code}&parameterId=${parameter}&datetime=${since}Z/..&limit=5000`;
+    let response = await fetch(url);
+    if (!response.ok) response = await fetch(url);
+    if (!response.ok) throw new Error(`Station antwortet nicht (HTTP ${response.status})`);
+    const { features } = await response.json();
+    return new Map(features.map(({ properties: p }) => [Date.parse(p.observed), p.value]));
+  };
+  return combine(...await Promise.all(['wind_speed', 'wind_dir', 'wind_max'].map(series)));
+}
+
+// Schwedischer Wetterdienst: Stundenwerte der letzten Monate (4 Wind, 3 Richtung, 21 Boee)
+async function loadSmhi(station, hours) {
+  const since = Date.now() - hours * 3600000;
+  const series = async (parameter) => {
+    const response = await fetch(`https://opendata-download-metobs.smhi.se/api/version/1.0/parameter/${parameter}/station/${station.code}/period/latest-months/data.json`);
+    if (!response.ok) throw new Error(`Station antwortet nicht (HTTP ${response.status})`);
+    const { value } = await response.json();
+    return new Map((value ?? []).filter((v) => v.date >= since).map((v) => [v.date, +v.value]));
+  };
+  return combine(...await Promise.all([4, 3, 21].map(series)));
 }
 
 // Was hat sich in der letzten Stunde getan? Mittel der letzten 20 Minuten gegen die Zeit rund eine Stunde davor

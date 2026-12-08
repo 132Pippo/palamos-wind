@@ -7,6 +7,7 @@ import { loadStation, stationLine, stationTable, stationTrend, hourly } from './
 import { initRevierwahl } from './revierwahl.js';
 import { loadDmi } from './dmi.js';
 import { keepOffline } from './offline.js';
+import { storm, summary, dayWarning, WET } from './gewitter.js';
 
 const $ = (id) => document.getElementById(id);
 const PLACE = {                       // Abfragepunkt auf dem Wasser
@@ -37,7 +38,7 @@ async function load() {
   const place = PLACE[site.id];
   const query = new URLSearchParams({
     latitude: place.lat, longitude: place.lon, models: models.map((m) => m.id).join(','),
-    hourly: 'wind_speed_10m,wind_gusts_10m,wind_direction_10m,temperature_2m,precipitation,cloud_cover',
+    hourly: 'wind_speed_10m,wind_gusts_10m,wind_direction_10m,temperature_2m,precipitation,cloud_cover,weather_code,cape',
     wind_speed_unit: 'kn', timeformat: 'unixtime', forecast_days: 10, cell_selection: place.cell, ...(site.station ? { past_days: 1 } : {}),
   });
   stand = await weather(`https://api.open-meteo.com/v1/forecast?${query}`);
@@ -49,7 +50,7 @@ async function load() {
   data = {
     models: models.map((m) => ({
       speed: series('wind_speed_10m', m.id), gust: series('wind_gusts_10m', m.id), dir: series('wind_direction_10m', m.id),
-      temp: series('temperature_2m', m.id), rain: series('precipitation', m.id), cloud: series('cloud_cover', m.id),
+      temp: series('temperature_2m', m.id), rain: series('precipitation', m.id), cloud: series('cloud_cover', m.id), code: series('weather_code', m.id), cape: series('cape', m.id),
     })),
     wave: null,
   };
@@ -99,6 +100,8 @@ function row(label, cell) {
 }
 const section = (title) => `<tr class="sec"><th></th><td colspan="${cols.length}"><span>${title}</span></td></tr>`;
 const none = { html: '–', cls: 'none' };
+const sky = (cloud) => (cloud == null ? '' : cloud < 25 ? '☀' : cloud < 70 ? '⛅' : '☁');
+const rainColor = (rain) => `rgb(${rain > 2 ? '52,110,220' : '120,175,240'})`;
 const name = (m) => `<span class="dot" style="background:${models[m].color}"></span>${models[m].short}`;
 
 function body() {
@@ -107,7 +110,16 @@ function body() {
   const light = (v) => Math.min(0.45, Math.max(0, v - 20) / 20);
   const tint = (v) => `rgb(${blend(WIND, v).map((c) => Math.round(c + (255 - c) * light(v)))})`;
   const wind = (v) => (v == null ? none : { html: fixed(v), bg: tint(v), cls: 'val' });
-  let out = section('Wind in Knoten');
+  // zuerst eine Zeile Wetter: Gewitter und Regen sollen ohne Scrollen zu sehen sein
+  let out = row('Wetter', (i) => {
+    const s = summary(list.map((m) => d[m]), i);
+    if (!s.models) return none;
+    if (s.storms) return { html: '⚡', cls: 'val gewitter' };
+    if (s.likely) return { html: fixed(s.rain), bg: rainColor(s.rain), cls: 'val' };
+    if (s.wet) return { html: `${sky(s.cloud)}<sup>💧</sup>` };
+    return { html: sky(s.cloud) };
+  });
+  out += section('Wind in Knoten');
   const past = (i) => measured.get(Math.floor(times[i] / 3600));
   const station = (label, cell) => (measured.size ? row(label, (i) => { const m = past(i); return m ? cell(m) : { html: '' }; }).replace('<tr>', '<tr class="mess">') : '');
   out += station('gemessen', (m) => wind(m.speed));
@@ -129,8 +141,8 @@ function body() {
     out += row(name(m), (i) => {
       const rain = d[m].rain[i], cloud = d[m].cloud[i];
       if (rain == null && cloud == null) return none;
-      const icon = cloud == null ? '' : cloud < 25 ? '☀' : cloud < 70 ? '⛅' : '☁';
-      return rain >= 0.1 ? { html: fixed(rain), bg: `rgb(${rain > 2 ? '52,110,220' : '120,175,240'})`, cls: 'val' } : { html: icon || '0' };
+      if (storm(d[m], i)) return { html: '⚡', cls: 'val gewitter' };
+      return rain >= WET ? { html: fixed(rain), bg: rainColor(rain), cls: 'val' } : { html: sky(cloud) || '0' };
     });
   }
   if (PLACE[site.id].marine) {
@@ -156,7 +168,7 @@ function chart() {
   yMax = Math.max(20, Math.ceil(Math.max(0, ...lines.flatMap((l) => cols.map((i) => l.values[i] ?? 0))) / 10) * 10);
   const x = (c) => c * W + W / 2, y = (v) => TOP + (1 - v / yMax) * (CH - TOP - BOTTOM);
   let svg = '';
-  for (let v = 0; v <= yMax; v += 10) svg += `<line x1="0" x2="${width}" y1="${y(v)}" y2="${y(v)}" stroke="#16232e1c"/>`;
+  for (let v = 0; v <= yMax; v += 10) svg += `<line x1="0" x2="${width}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--line)"/>`;
   for (const l of lines) {
     let path = '', pen = false, from = null, to = null;
     cols.forEach((i, c) => {
@@ -168,7 +180,7 @@ function chart() {
     if (l.area && path) svg += `<path d="${path}L${x(to)} ${y(0)}L${x(from)} ${y(0)}Z" fill="${l.color}" opacity=".25"/>`;
     svg += `<path d="${path}" fill="none" stroke="${l.color}" stroke-width="${l.width}" ${l.dash ? `stroke-dasharray="${l.dash}"` : ''}/>`;
   }
-  svg += `<line id="cursor" y1="0" y2="${CH}" stroke="#16232e80"/><g id="points"></g>`;
+  svg += `<line id="cursor" y1="0" y2="${CH}" style="stroke:var(--dim)"/><g id="points"></g>`;
   return `<svg width="${width}" height="${CH}">${svg}</svg>`;
 }
 const axis = () => `<svg width="30" height="${CH}">${Array.from({ length: yMax / 10 + 1 }, (_, k) => `<text x="0" y="${TOP + (1 - k * 10 / yMax) * (CH - TOP - BOTTOM) + 4}">${k * 10}</text>`).join('')}<text x="0" y="${TOP + (1 - 5 / yMax) * (CH - TOP - BOTTOM) + 4}">kn</text></svg>`;
@@ -209,7 +221,14 @@ function render() {
     const weekday = fmt.weekday.format(d.time * 1000).replace('.', '');
     button.type = 'button';
     button.className = /^(Sa|So)/.test(weekday) ? 'weekend' : '';
-    button.innerHTML = `${weekday}<span>${fmt.dayNumber.format(d.time * 1000).replace('.', '')}</span>`;
+    const warning = warningFor(d.time);
+    const wind = dayWind(d.time);
+    // Gewitter zaehlt den ganzen Tag, der Schirm nur Regen in der Zeit, die auch beim Wind steht
+    const sign = warning?.storm ? ' ⚡' : wind && dayWarning(data.models, wind.hours) ? ' ☔' : '';
+    button.title = [wind && `${wind.from === wind.to ? wind.from : `${wind.from}–${wind.to}`} Uhr: ${wind.range} kn`, warning?.text].filter(Boolean).join(' · ');
+    button.innerHTML = `${weekday}<span>${fmt.dayNumber.format(d.time * 1000).replace('.', '')}</span>`
+      + (wind ? `<b style="background:${color(WIND, wind.mean)}">${wind.range}</b>` : '')
+      + `<em>${wind ? (wind.dir == null ? '↻' : arrow(wind.dir)) : ''}${sign}</em>`;
     button.dataset.from = start;
     button.onclick = () => jump(atClock(start, d.count));
     $('days').appendChild(button);
@@ -249,6 +268,44 @@ function select(c) {
   $('open3d').title = far ? 'Die 3D-Karte reicht 7 Tage' : `3D-Karte für ${fmt.short.format(time * 1000)}`;
 }
 
+// Gewitter oder Regen am Tag von "time", aus allen Modellen; heute nur, was noch kommt
+function warningFor(time) {
+  const day = dayOf(time), from = Date.now() / 1000 - 3600;
+  const hours = times.map((t, i) => ({ t, i })).filter(({ t }) => t > from && dayOf(t) === day).map(({ t, i }) => ({ i, hour: hourOf(t) }));
+  return dayWarning(data.models, hours);
+}
+
+// Tagesueberblick fuer die Knoepfe: Wind von 10 bis 18 Uhr (je Stunde das mittlere Modell), vorherrschende Richtung.
+// Heute zaehlt nur, was noch kommt; ist der Segeltag schon vorbei, der Rest des Abends.
+function dayWind(time) {
+  const day = dayOf(time), from = Date.now() / 1000 - 3600;
+  const ahead = times.map((t, i) => ({ t, i, hour: hourOf(t) })).filter((h) => h.t > from && dayOf(h.t) === day);
+  let hours = ahead.filter((h) => h.hour >= 10 && h.hour <= 18);
+  if (!hours.length && day === dayOf(Date.now() / 1000)) hours = ahead;
+  const speeds = [], used = [];     // used: die Stunden, fuer die es Werte gibt
+  let east = 0, north = 0, count = 0;
+  for (const h of hours) {
+    const here = data.models.map((m) => m.speed[h.i]).filter((v) => v != null).sort((a, b) => a - b);
+    if (!here.length) continue;
+    speeds.push((here[(here.length - 1) >> 1] + here[here.length >> 1]) / 2);
+    used.push(h);
+    for (const m of data.models) {
+      if (m.dir[h.i] == null) continue;
+      east += Math.sin(m.dir[h.i] * Math.PI / 180);
+      north += Math.cos(m.dir[h.i] * Math.PI / 180);
+      count++;
+    }
+  }
+  if (!speeds.length) return null;
+  const low = Math.round(Math.min(...speeds)), high = Math.round(Math.max(...speeds));
+  // dreht der Wind stark oder sind die Modelle weit auseinander, gibt es keine vorherrschende Richtung
+  const steady = count && Math.hypot(east, north) / count > 0.6;
+  return {
+    range: low === high ? `${low}` : `${low}–${high}`, mean: speeds.reduce((s, v) => s + v, 0) / speeds.length,
+    dir: steady ? (Math.atan2(east, north) * 180 / Math.PI + 360) % 360 : null, from: used[0].hour, to: used.at(-1).hour, hours: used,
+  };
+}
+
 // Auf einen Blick: alles Wichtige zum gewaehlten Zeitpunkt
 function glance(i) {
   const d = data.models, time = times[i];
@@ -268,7 +325,9 @@ function glance(i) {
   const wave = data.wave?.[i], stream = flow.find((f) => Math.abs(f.time / 1000 - time) <= 1800);
   const facts = [agree, wave && `Welle ${fixed(wave.height)} m`,
     stream && `Strom ${Math.round(stream.speed * MPM)} m/min nach ${COMPASS[Math.round(stream.dir / 22.5) % 16]}`].filter(Boolean);
+  const warning = warningFor(time);
   box.innerHTML = `<div class="when">${site.name} · ${fmt.short.format(time * 1000)} · ${models[m].short}</div>
+    ${warning ? `<div class="alarm${warning.storm ? ' gewitter' : ''}">${warning.text}</div>` : ''}
     <div class="main"><span class="kn" style="background:${color(WIND, speed)}">${Math.round(speed)} kn</span>
       <span class="dir">${dir == null ? '' : `${arrow(dir)} ${COMPASS[Math.round(dir / 22.5) % 16]} ${Math.round(dir)}°`}</span>
       <span>${gust == null ? '' : `Böen ${Math.round(gust)}`}</span></div>
@@ -326,6 +385,18 @@ $('scroll').addEventListener('click', (e) => {
   if (cell) pick(+cell.dataset.c);
 });
 
+// Feste Hinweise aus einem ganzen Jahr (scripts/11_modellhinweise.py), nicht aus den letzten Tagen
+let yearNote = Promise.resolve('');
+async function loadYearNote() {
+  const response = await fetch('data/modellhinweise.json');
+  const note = response.ok ? (await response.json())[site.id] : null;
+  if (!note) return '';
+  const month = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('de-DE', { month: 'short', year: 'numeric' });
+  return `<div class="jahr"><b>Modelle im Jahresvergleich</b> (${month(note.von)} bis ${month(note.bis)}, April bis Oktober tagsüber)
+    <ul>${note.saetze.map((s) => `<li>${s}</li>`).join('')}</ul>
+    <small>Station ${note.station} an Land, auf dem Wasser kann es anders sein. Verglichen mit den ersten Stunden jedes Modelllaufs; für Tage im Voraus ist die Abweichung größer.</small></div>`;
+}
+
 // Messwerte der Station: letzter Wert, Verlauf zum Aufklappen
 async function showStation() {
   const box = $('station');
@@ -338,7 +409,9 @@ async function showStation() {
       : `Gemessen ${fmt.hm.format(last.time)}: <b>${Math.round(last.speed)} kn ${COMPASS[Math.round(last.dir / 22.5) % 16]}</b>${last.gust === null ? '' : `, Böen ${Math.round(last.gust)}`}</span><span>${stationTrend(rows).replace('Letzte Stunde: ', '1 h: ')}`;
     measured = new Map(hourly(rows).map((r) => [r.time / 3600000, r]));
     if (data) render();
-    box.innerHTML = `<details><summary>Verlauf (gemessen, 7 Tage)</summary>
+    const note = await yearNote;
+    box.innerHTML = `<details><summary>${note ? 'Messverlauf und Modelle im Jahresvergleich' : 'Verlauf (gemessen, 7 Tage)'}</summary>
+        ${note}
         <div id="stationTable">${stationTable(rows, site.timezone)}</div>
         <small>Stundenwerte, neueste rechts; für ältere nach rechts wischen. ${site.station.where ?? 'Station am Ufer'}: <a href="${site.station.url}">${site.station.credit}</a>.</small>
       </details>`;
@@ -350,6 +423,12 @@ async function showStation() {
     latest = '';
   }
 }
+
+// Am Rechner steht die Modellwahl oben in der Werkzeugleiste, am Handy links neben den Tagen
+const wide = matchMedia('(min-width: 900px)');
+const placeModels = () => (wide.matches ? $('about').before($('models')) : $('bar').prepend($('models')));
+wide.addEventListener('change', placeModels);
+placeModels();
 
 async function main() {
   const { sites } = await (await fetch('data/sites.json', { cache: 'no-cache' })).json();
@@ -380,11 +459,13 @@ async function main() {
   // im Modellvergleich alle Boxen, sonst die des gewaehlten Modells
   $('about').onclick = () => {
     $('infoText').innerHTML = modelBoxes(site.id, site.name, state.model < 0 ? models : [models[state.model]]);
+    yearNote.then((note) => $('infoText').insertAdjacentHTML('afterbegin', note));
     $('info').showModal();
     $('info').scrollTop = 0;
   };
   $('info').onclick = (e) => { if (e.target === $('info')) $('info').close(); };
 
+  yearNote = loadYearNote().catch((e) => { console.warn(e); return ''; });
   if (site.station) showStation();           // Messwerte kommen auch, wenn die Vorhersage ausfaellt
 
   await load();

@@ -14,5 +14,5 @@
 - Gebäude, Flüsse und Ortsnamen: © OpenStreetMap-Mitwirkende, ODbL (`data/*/buildings.json`, `data/*/places.json`, `data/*/rivers.json` sind daraus abgeleitet)
 - Strömung: ICATMAR-Küstenradar und ICATMAR-Meeresmodell (Palamós), DMI-Meeresmodell (Warnemünde), jeweils CC BY 4.0
 - Wetter: Open-Meteo.com, CC BY 4.0
-- Messwerte: Torbole: Meteotrentino, Provinz Trient; Dümmer, Steinhuder Meer und Warnemünde: Deutscher Wetterdienst über Bright Sky, jeweils CC BY 4.0
+- Messwerte: Torbole: Meteotrentino, Provinz Trient; Dümmer, Steinhuder Meer und Warnemünde: Deutscher Wetterdienst über Bright Sky; Rantzausminde: DMI; Raå: SMHI, jeweils CC BY 4.0
 - 3D-Darstellung: three.js, MIT-Lizenz (`vendor/LICENSE`)

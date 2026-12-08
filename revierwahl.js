@@ -8,7 +8,12 @@ const STYLE = `
   .rw-row .rw-name { flex: 1; text-align: left; padding: 6px 12px; }
   .rw-row .rw-name[aria-current=true] { background: #16232e; color: #fff; font-weight: 600; }
   .rw-row .rw-star { width: 44px; font-size: 20px; }
-  .rw-row .rw-star[aria-pressed=true] { color: #d99a00; }`;
+  .rw-row .rw-star[aria-pressed=true] { color: #d99a00; }
+  @media (prefers-color-scheme: dark) {
+    .rw-button, .rw-row .rw-name[aria-current=true] { background: #d6e3ee; border-color: #d6e3ee; color: #0a0f14; }
+    dialog.rw { background: #11181f; color: #e4ecf2; border-color: #ffffff33; }
+    .rw-row button { background: #1b252e; border-color: #ffffff33; }
+  }`;
 
 function favourites() {
   try { return JSON.parse(localStorage.getItem('favoriten')) ?? []; } catch { return []; }

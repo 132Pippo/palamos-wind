@@ -160,7 +160,17 @@
     "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "sea",
-   "hasDepth": true
+   "hasDepth": true,
+   "station": {
+    "provider": "smhi",
+    "code": "62040",
+    "name": "Helsingborg (SMHI)",
+    "where": "Station an Land in Helsingborg, rund 5 km nordöstlich",
+    "credit": "SMHI, Schweden (CC BY 4.0)",
+    "url": "https://opendata.smhi.se",
+    "lat": 56.0304,
+    "lon": 12.7628
+   }
   },
   {
    "id": "rantzausminde",
@@ -215,7 +225,17 @@
     "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "sea",
-   "hasDepth": true
+   "hasDepth": true,
+   "station": {
+    "provider": "dmi",
+    "code": "06124",
+    "name": "Tåsinge (DMI)",
+    "where": "Station an Land auf dem Flugplatz Tåsinge, gut 3 km östlich",
+    "credit": "Danmarks Meteorologiske Institut (CC BY 4.0)",
+    "url": "https://www.dmi.dk/friedata",
+    "lat": 55.0142,
+    "lon": 10.5686
+   }
   },
   {
    "id": "steinhude",
