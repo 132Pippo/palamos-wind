@@ -364,11 +364,16 @@ export function initBriefing(dialog, context) {
   for (const b of dialog.querySelectorAll('[data-day]')) b.onclick = () => { offset = +b.dataset.day; show(); };
   dialog.onclick = (e) => { if (e.target === dialog) dialog.close(); };
   dialog.addEventListener('neu', () => { if (dialog.open) show(); });
+  // "Zurueck" (Taste oder Wischen) soll nur das Briefing schliessen, nicht zum vorigen Revier springen:
+  // beim Oeffnen kommt ein eigener Schritt in den Verlauf, beim Schliessen wieder heraus
+  window.addEventListener('popstate', () => { if (dialog.open) dialog.close(); });
+  dialog.addEventListener('close', () => { if (history.state?.briefing) history.back(); });
   return () => {
     const c = context();
     if (!c) return;
     offset = collect(c, Date.now() / 1000).hours.length ? 0 : 1;  // abends gleich den naechsten Tag zeigen
     show();
+    if (!history.state?.briefing) history.pushState({ briefing: true }, '');
     dialog.showModal();
     dialog.scrollTop = 0;
   };
