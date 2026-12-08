@@ -19,7 +19,9 @@ const PLACE = {                       // Abfragepunkt auf dem Wasser
   steinhude: { lat: 52.470, lon: 9.330, cell: 'nearest', marine: null },
   zwischenahn: { lat: 53.199, lon: 8.016, cell: 'nearest', marine: null },
   aarhus: { lat: 56.165, lon: 10.29, cell: 'sea', marine: [56.165, 10.29] },
-  torbole: { lat: 45.858, lon: 10.866, cell: 'nearest', marine: null },
+  sorpesee: { lat: 51.3366, lon: 7.9505, cell: 'nearest', marine: null },
+  douarnenez: { lat: 48.12, lon: -4.32, cell: 'sea', marine: [48.125, -4.33] },
+  torbole: { lat: 45.858, lon: 10.866, cell: 'nearest', marine: null, fineOnly: true },   // enges Tal: grobe Modelle sehen es nicht
 };
 // zusaetzlich zu den feinen Modellen des Reviers: Modelle, die weiter als eine Woche reichen
 const LONG = [{ id: 'gfs_seamless', name: 'GFS', grid: '13 km', color: '#d64545' }, { id: 'icon_global', name: 'ICON glob.', grid: '13 km', color: '#7c4dff' }];
@@ -56,6 +58,10 @@ async function load() {
     })),
     wave: null,
   };
+  // nach der letzten Stunde, fuer die irgendein Modell Wind hat, nichts Leeres anhaengen (Torbole: gut 3 Tage)
+  const end = times.findLastIndex((_, i) => data.models.some((m) => m.speed[i] != null)) + 1;
+  times = times.slice(0, end);
+  for (const m of data.models) for (const key of Object.keys(m)) m[key] = m[key].slice(0, end);
   if (place.marine) {                 // Welle und Stroemung duerfen fehlen, ohne dass die Seite leer bleibt
     const [lat, lon] = place.marine;
     weather(`https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lon}&hourly=wave_height,wave_direction,wave_period&timeformat=unixtime&forecast_days=10`)
@@ -441,7 +447,7 @@ async function main() {
   try { localStorage.setItem('revier', site.id); } catch { /* egal */ }
   document.title = `Revieranalyse – ${site.name}`;
   keepOffline(site.id, (ok) => { $('offline').hidden = !ok; });
-  models = [...site.models, ...LONG].map((m) => ({ ...m, short: m.name.replace(' HD', '').replace('HARMONIE ', 'HAR ') }));
+  models = [...site.models, ...(PLACE[site.id].fineOnly ? [] : LONG)].map((m) => ({ ...m, short: m.name.replace(' HD', '').replace('HARMONIE ', 'HAR ') }));
 
   const format = (options) => new Intl.DateTimeFormat('de-DE', { timeZone: site.timezone, ...options });
   fmt = {

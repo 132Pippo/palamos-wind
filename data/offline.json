@@ -6,8 +6,8 @@
   "course.js": "4993ec77ce59",
   "current.js": "081b15517431",
   "data/classes.json": "8c54e71a9c4a",
-  "data/modellhinweise.json": "a308b2ee2f53",
-  "data/sites.json": "d20e8fe3af17",
+  "data/modellhinweise.json": "de22d6f6284b",
+  "data/sites.json": "c7d070a6727c",
   "dmi.js": "608cd61252a2",
   "ebenen.js": "329d2b9610b8",
   "fluesse.js": "e2d1d185c187",
@@ -26,12 +26,12 @@
   "revierwahl.js": "89926f8c6bdf",
   "station.js": "b9e8f4859f5f",
   "stationmarke.js": "ccf17b6aac24",
-  "uebersicht.js": "5a7ba21342b2",
+  "uebersicht.js": "2731d11badef",
   "vendor/OrbitControls.js": "09d3d988419b",
   "vendor/three.core.js": "1d4701bd2f23",
   "vendor/three.module.js": "f7cfa843487e",
   "wetter.js": "cf4a82cc23ca",
-  "wind.js": "7a8b88548dc9",
+  "wind.js": "881365119e02",
   "windfarben.js": "275f33858856"
  },
  "sites": {
@@ -42,6 +42,13 @@
    "data/aarhus/meta.json": "b65f220776ab",
    "data/aarhus/source.bin": "72f5248f284d",
    "data/aarhus/terrain.bin": "4c9c1c204ee1"
+  },
+  "douarnenez": {
+   "data/douarnenez/buildings.json": "cc6f275033ac",
+   "data/douarnenez/canopy.bin": "1d9660c792fd",
+   "data/douarnenez/meta.json": "b662fdb7e3b4",
+   "data/douarnenez/source.bin": "2a374b2bb379",
+   "data/douarnenez/terrain.bin": "bb42ef288a93"
   },
   "duemmer": {
    "data/duemmer/buildings.json": "57a12deb6a63",
@@ -127,6 +134,13 @@
    "data/rantzausminde/meta.json": "95dd387f7be0",
    "data/rantzausminde/source.bin": "bf7b1d4bb252",
    "data/rantzausminde/terrain.bin": "bc1302e608ca"
+  },
+  "sorpesee": {
+   "data/sorpesee/buildings.json": "5739e64556d6",
+   "data/sorpesee/canopy.bin": "31d095774063",
+   "data/sorpesee/meta.json": "a5ce025e0ac6",
+   "data/sorpesee/source.bin": "e4f42429f992",
+   "data/sorpesee/terrain.bin": "1489abf2b9ee"
   },
   "steinhude": {
    "data/steinhude/buildings.json": "e160c57c3cb0",

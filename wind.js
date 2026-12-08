@@ -76,7 +76,9 @@ async function load(points, force) {
     const speed = hourly[`wind_speed_10m_${m.id}`]?.[t], dir = hourly[`wind_direction_10m_${m.id}`]?.[t];
     return speed == null || dir == null ? null : { speed, dir, gust: hourly[`wind_gusts_10m_${m.id}`]?.[t] ?? null };
   })));
-  return { times, data, at, problem };
+  // Stunden hinter dem Ende aller Modelle abschneiden, damit der Zeitregler nicht ins Leere laeuft
+  const end = times.findLastIndex((_, t) => data.some((m) => m[0][t])) + 1;
+  return { times: times.slice(0, end), data: data.map((m) => m.map((p) => p.slice(0, end))), at, problem };
 }
 
 // Farbe nach Geschwindigkeit in Knoten (feste Skala, damit Zeitpunkte vergleichbar bleiben)

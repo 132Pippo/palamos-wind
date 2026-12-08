@@ -17,8 +17,8 @@
   "von": "2025-12-01",
   "bis": "2026-11-30",
   "saetze": [
-   "Am nächsten an der Messung: HAR DMI, ICON glob., ICON-D2, HAR KNMI und ECMWF (im Mittel 1,9 kn daneben), die anderen 2,5 bis 3,3 kn.",
-   "GFS, AROME und ICON-D2 sagen meist 1,2 bis 2,7 kn zu viel an.",
+   "Am nächsten an der Messung: HAR DMI, ICON glob., ICON-D2, HAR KNMI und ECMWF (im Mittel 1,9 kn daneben), GFS 3,3 kn.",
+   "GFS und ICON-D2 sagen meist 1,2 bis 2,7 kn zu viel an.",
    "Bei Südwind misst die Station deutlich weniger, als alle guten Modelle ansagen. Vermutlich liegt das an ihrem Standort."
   ]
  },

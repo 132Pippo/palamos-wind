@@ -66,6 +66,61 @@
    }
   },
   {
+   "id": "douarnenez",
+   "name": "Douarnenez",
+   "label": "Douarnenez (Bretagne)",
+   "timezone": "Europe/Paris",
+   "models": [
+    {
+     "id": "meteofrance_arome_france_hd",
+     "name": "AROME HD",
+     "grid": "1,5 km",
+     "km": 1.5,
+     "color": "#2a78d6",
+     "fine": true
+    },
+    {
+     "id": "ukmo_uk_deterministic_2km",
+     "name": "UKV",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#eb6834",
+     "fine": true
+    },
+    {
+     "id": "dmi_harmonie_arome_europe",
+     "name": "HARMONIE DMI",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#1baf7a",
+     "fine": true
+    },
+    {
+     "id": "dwd_icon_eu",
+     "name": "ICON-EU",
+     "grid": "7 km",
+     "km": 7,
+     "color": "#eda100",
+     "fine": false
+    },
+    {
+     "id": "ecmwf_ifs",
+     "name": "ECMWF",
+     "grid": "9 km",
+     "km": 9,
+     "color": "#e87ba4",
+     "fine": false
+    }
+   ],
+   "attribution": [
+    "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
+    "Wassertiefe (grob, ca. 115 m): <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>.",
+    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
+   ],
+   "waterKind": "sea",
+   "hasDepth": true
+  },
+  {
    "id": "duemmer",
    "name": "Dümmer",
    "label": "Dümmer (Niedersachsen)",
@@ -260,14 +315,6 @@
      "fine": true
     },
     {
-     "id": "meteofrance_arome_france_hd",
-     "name": "AROME HD",
-     "grid": "1,5 km",
-     "km": 1.5,
-     "color": "#1baf7a",
-     "fine": true
-    },
-    {
      "id": "knmi_harmonie_arome_europe",
      "name": "HARMONIE KNMI",
      "grid": "5,5 km",
@@ -300,6 +347,62 @@
     "url": "https://www.dmi.dk/friedata",
     "lat": 55.0142,
     "lon": 10.5686
+   }
+  },
+  {
+   "id": "sorpesee",
+   "name": "Sorpesee",
+   "label": "Sorpesee (Sauerland)",
+   "timezone": "Europe/Berlin",
+   "models": [
+    {
+     "id": "dwd_icon_d2",
+     "name": "ICON-D2",
+     "grid": "2 km",
+     "km": 2.2,
+     "color": "#2a78d6",
+     "fine": true
+    },
+    {
+     "id": "dwd_icon_eu",
+     "name": "ICON-EU",
+     "grid": "7 km",
+     "km": 7,
+     "color": "#eb6834",
+     "fine": false
+    },
+    {
+     "id": "dmi_harmonie_arome_europe",
+     "name": "HARMONIE DMI",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#1baf7a",
+     "fine": true
+    },
+    {
+     "id": "ecmwf_ifs",
+     "name": "ECMWF",
+     "grid": "9 km",
+     "km": 9,
+     "color": "#e87ba4",
+     "fine": false
+    }
+   ],
+   "attribution": [
+    "Gelände und Oberfläche: Geobasis NRW (<a href=\"https://www.govdata.de/dl-de/zero-2-0\" target=\"_blank\" rel=\"noopener\">dl-de/zero-2-0</a>), Daten geändert."
+   ],
+   "waterKind": "lake",
+   "hasDepth": false,
+   "exaggeration": 1,
+   "station": {
+    "provider": "dwd",
+    "code": "13952",
+    "name": "Arnsberg-Müschede (DWD)",
+    "lat": 51.4089,
+    "lon": 8.0094,
+    "where": "Station an Land bei Arnsberg-Müschede, rund 10 km nordöstlich",
+    "credit": "Deutscher Wetterdienst über Bright Sky (CC BY 4.0)",
+    "url": "https://brightsky.dev"
    }
   },
   {
@@ -395,14 +498,6 @@
      "km": 1.5,
      "color": "#eda100",
      "fine": true
-    },
-    {
-     "id": "ecmwf_ifs",
-     "name": "ECMWF",
-     "grid": "9 km",
-     "km": 9,
-     "color": "#e87ba4",
-     "fine": false
     }
    ],
    "attribution": [
