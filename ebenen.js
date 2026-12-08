@@ -15,6 +15,8 @@ const LAYERS = [
   { label: 'Windfarben', on: () => $('wColors').checked && !onCurrent(), show: () => true, toggle: wind('wColors') },
   { label: 'Unruhe', on: () => $('wTurb').checked && !onCurrent(), show: () => available($('wTurb')), toggle: wind('wTurb') },
   { label: 'Bahn', on: () => $('rShow').checked, show: () => true, toggle: () => $('rShow').click() },
+  { label: 'Risikozonen', on: () => $('rShow').checked && $('rZones').checked, show: () => true,
+    toggle: () => { if (!$('rShow').checked) { $('rShow').click(); if ($('rZones').checked) return; } $('rZones').click(); } },
   { label: 'Gebiete', on: () => $('areas').checked, show: () => available($('areas')), toggle: () => $('areas').click() },
 ];
 

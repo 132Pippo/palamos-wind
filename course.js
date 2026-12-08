@@ -226,9 +226,27 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     };
   }
 
+  // Risikozonen: Winkel zwischen dem eigenen Kurs am Wind und der Peilung zur Luvtonne = 45 Grad + Abweichung
+  // der Peilung vom Wind. Die Grenzen sind daher Geraden durch die Tonne. Die Windlinie durch die Tonne ist der
+  // Switchpoint; zwischen ihr und der Bahnachse liegt bei schraeger Bahn das Streckbugdreieck.
+  const ZONES = [
+    { color: '#35c13f', name: 'gering', text: 'Tonne 45–60° zum Kurs' },
+    { color: '#ff9a0a', name: 'mittel', text: '60–75°' },
+    { color: '#e8231d', name: 'hoch', text: 'über 75° bis zur Leyline' },
+    { color: '#26303a', name: 'Streckbug', text: 'dieser Bug zeigt noch unter 45° an der Tonne vorbei' },
+  ];
+  const offWind = (c, p, mark) => diff(bearing(p, mark), c.wind.dir);       // + = Tonne rechts vom Wind
+  function zoneAt(c, beat, p) {
+    const off = offWind(c, p, beat.mark);
+    const u = (p.x - beat.from.x) * Math.cos(c.axis * Math.PI / 180) - (p.y - beat.from.y) * Math.sin(c.axis * Math.PI / 180);
+    if (Math.abs(diff(c.axis, c.wind.dir)) >= 3 && (u > 0) !== (off < 0)) return 3;
+    return Math.abs(off) < 15 ? 0 : Math.abs(off) < 30 ? 1 : 2;
+  }
+
   // Befahrbarer Teil des Spielfelds: Wasser zwischen den Leylines, das von der Bahnachse aus erreichbar ist.
   // Auf schmalen Seen begrenzt das Ufer statt der Leyline. Raster in Bahnkoordinaten (u quer, v nach Luv).
-  function sailable(c, { from }, field) {
+  function sailable(c, beat, field) {
+    const { from } = beat;
     const { left, right } = field;
     const outline = [...left.lower, ...[...left.upper].reverse(), ...right.upper, ...[...right.lower].reverse()];
     const sin = Math.sin(c.axis * Math.PI / 180), cos = Math.cos(c.axis * Math.PI / 180);
@@ -279,21 +297,23 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       const j = Math.round(((p.x - from.x) * sin + (p.y - from.y) * cos) / step) - j0;
       return [-1, 0, 1].some((a) => [-1, 0, 1].some((b) => cell[(j + b) * cols + i + a] === 3));
     };
-    const corners = [];                                  // je zusammenhaengender Zeilenabschnitt ein Rechteck
+    const zones = ZONES.map(() => []);                   // je Zone: pro zusammenhaengendem Zeilenabschnitt ein Rechteck
+    const zone = (i, j) => (cell[j * cols + i] === 3 ? zoneAt(c, beat, world((i + i0) * step, (j + j0) * step)) : -1);
     for (let j = 0; j < rows; j++) {
       for (let i = 0; i < cols; i++) {
-        if (cell[j * cols + i] !== 3) continue;
+        const kind = zone(i, j);
+        if (kind < 0) continue;
         let end = i;
-        while (end + 1 < cols && cell[j * cols + end + 1] === 3) end++;
+        while (end + 1 < cols && zone(end + 1, j) === kind) end++;
         const u0 = (i + i0 - 0.5) * step, u1 = (end + i0 + 0.5) * step, v0 = (j + j0 - 0.5) * step, v1 = v0 + step;
         for (const [u, v] of [[u0, v0], [u1, v0], [u1, v1], [u0, v0], [u1, v1], [u0, v1]]) {
           const p = world(u, v);
-          corners.push(p.x, p.y, 0);
+          zones[kind].push(p.x, p.y, 0);
         }
         i = end;
       }
     }
-    return { bank, near, corners };
+    return { bank, near, zones };
   }
 
   // ---------------------------------------------------------------- Zeichnen
@@ -313,15 +333,30 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     mesh.renderOrder = order;
     group.add(mesh);
   }
+  const tinted = ZONES.map((z) => flat(z.color, 0.68));
+  const dashed = flat('#ffffff');
+  function patchOf(corners, material) {
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3));
+    const mesh = new THREE.Mesh(shape, material);
+    mesh.position.z = 23;
+    mesh.renderOrder = 15;
+    group.add(mesh);
+  }
+  // Switchpoint: gestrichelt von der Tonne mit dem Wind bis ans Ende des Feldes
+  function switchLine(c, beat, water) {
+    if (Math.abs(diff(c.axis, c.wind.dir)) < 3) return;
+    for (let d = 30; d < 1.5 * c.length; d += 50) {
+      const a = move(beat.mark, c.wind.dir + 180, d), b = move(beat.mark, c.wind.dir + 180, d + 28);
+      if (!water.near(b)) { if (d > c.length / 3) return; continue; }
+      ribbon(a, b, 9, dashed, 17);
+    }
+  }
   function drawField(field, [stroke, surface]) {
     if (!field) return;
     const { left, right, water } = field;
-    const shape = new THREE.BufferGeometry();
-    shape.setAttribute('position', new THREE.Float32BufferAttribute(water.corners, 3));
-    const fill = new THREE.Mesh(shape, surface);
-    fill.position.z = 23;
-    fill.renderOrder = 15;
-    group.add(fill);
+    if ($('rZones').checked) water.zones.forEach((corners, i) => patchOf(corners, tinted[i]));
+    else patchOf(water.zones.flat(), surface);
     for (const line of [left.lower, left.upper, right.lower, right.upper]) {
       for (let i = 1; i < line.length; i++) {
         if (!water.near({ x: (line[i - 1].x + line[i].x) / 2, y: (line[i - 1].y + line[i].y) / 2 })) continue;
@@ -369,7 +404,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     c.fields.forEach((field, i) => {
       if (!field) return;
       field.water = sailable(c, c.upwind[i], field);
-      if ($('rLay').checked) drawField(field, FIELDS[i]);
+      if ($('rLay').checked || $('rZones').checked) drawField(field, FIELDS[i]);
+      if ($('rZones').checked) switchLine(c, c.upwind[i], field.water);
     });
     for (const [, a, b] of c.path) { ribbon(a, b, 22, dark, 18); ribbon(a, b, 10, white, 19); }
     ribbon(c.pin, c.boat, 22, dark, 18); ribbon(c.pin, c.boat, 10, green, 19);
@@ -508,7 +544,13 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       + (Math.abs(turn) < 2 ? 'wie im Mittel der Bahn' : `${num(Math.abs(turn), 0)}° ${turn > 0 ? 'rechts' : 'links'} vom Mittel der Bahn`)
       + (flow ? `<br>Strom ${num(flow.speed, 0)} m/min nach ${COMPASS[Math.round(flow.dir / 22.5) % 16]}` : '')
       + `<br>${more < 4 ? 'Beide Bugs machen gleich viel Höhe.' : `<b>${starboard > port ? 'Steuerbordbug' : 'Backbordbug'}</b> macht mehr Höhe (+${num(more, 0)} m/min).`}`
-      + (outlines.length && !outlines.some((o) => inside(p, o)) ? '<br>Außerhalb der Leylines.' : '');
+      + (outlines.length && !outlines.some((o) => inside(p, o)) ? '<br>Außerhalb der Leylines.' : '')
+      + (!$('rZones').checked ? '' : c.upwind.map((beat, i) => {
+        const f = c.fields[i];
+        if (!f || !inside(p, [...f.left.lower, ...[...f.left.upper].reverse(), ...f.right.upper, ...[...f.right.lower].reverse()])) return '';
+        const kind = zoneAt(c, beat, p), angle = TACK + (kind === 3 ? -1 : 1) * Math.abs(offWind(c, p, beat.mark));
+        return `<br>Tonne ${num(angle, 0)}° zum Kurs: ${kind === 3 ? 'Streckbug' : `Risiko ${ZONES[kind].name}`}`;
+      }).join(''));
   }
 
   // ---------------------------------------------------------------- Auswertung
@@ -616,7 +658,9 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       + `<span>Wind ${num(c.wind.speed)} kn aus ${deg(c.wind.dir)}</span></div>`
       + (w.length ? `<div class="warn">${w.join('<br>')}</div>` : '');
 
-    $('rTips').innerHTML = tips(c, bias);
+    $('rTips').innerHTML = tips(c, bias) + (!$('rZones').checked ? '' : '<h2>Risikozonen</h2>'
+      + ZONES.filter((_, i) => i < 3 || Math.abs(skew) >= 3).map((z) => `<div><span style="display:inline-block;width:12px;height:12px;margin-right:6px;background:${z.color}"></span><b>${z.name}</b> <small>${z.text}</small></div>`).join('')
+      + `<small>Gerechnet mit dem mittleren Wind der Bahn und ${2 * TACK}° Wendewinkel, ohne Strom.${Math.abs(skew) >= 3 ? ' Gestrichelt: Switchpoint, dort führen beide Bugs gleich gut zur Tonne.' : ''}</small>`);
 
     // ---- Details
     const out = [];
@@ -844,7 +888,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   }
   $('rClass').innerHTML = Object.entries(classes).map(([id, c]) => `<option value="${id}">${c.name}</option>`).join('');
   $('rTarget').value = classes[$('rClass').value].target_min;
-  for (const id of ['rClass', 'rType', 'rFinish', 'rBeats', 'rTarget', 'rBoats', 'rLine', 'rAxisAuto', 'rAxis', 'rLay']) {
+  for (const id of ['rClass', 'rType', 'rFinish', 'rBeats', 'rTarget', 'rBoats', 'rLine', 'rAxisAuto', 'rAxis', 'rLay', 'rZones']) {
     $(id).addEventListener('change', () => {
       if (id === 'rAxis') $('rAxisAuto').checked = false;      // von Hand gedreht: Bahn bleibt so liegen
       syncButtons();

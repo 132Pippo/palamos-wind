@@ -1,0 +1,1 @@
+{"cases": [{"dir": 225.0, "file": "cfd_225.bin", "cols": 96, "rows": 131, "res": 60, "raster": 60, "iterations": 900, "unrest": {"staerke": 0.0035853696220975854, "dreher": 0.18304916217527717}, "ti": "cfd_225_ti.bin"}]}
