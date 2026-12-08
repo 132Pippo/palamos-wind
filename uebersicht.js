@@ -15,6 +15,7 @@ const PLACE = {                       // Abfragepunkt auf dem Wasser
   raa: { lat: 56.0, lon: 12.70, cell: 'sea', marine: [56.0, 12.70] },
   warnemuende: { lat: 54.22, lon: 12.07, cell: 'sea', marine: [54.22, 12.07] },
   duemmer: { lat: 52.515, lon: 8.335, cell: 'nearest', marine: null },
+  steinhude: { lat: 52.470, lon: 9.330, cell: 'nearest', marine: null },
   torbole: { lat: 45.858, lon: 10.866, cell: 'nearest', marine: null },
 };
 // zusaetzlich zu den feinen Modellen des Reviers: Modelle, die weiter als eine Woche reichen
@@ -29,6 +30,7 @@ const arrow = (deg, glyph = '↓') => `<i style="transform:rotate(${Math.round(d
 
 const state = { model: -1, step: 1, selected: 0 };
 let site, models, fmt, data = null, times = [], cols = [], radar = [], flow = [], stand = null;
+let measuredFlow = '';
 let measured = new Map(), latest = '';        // Station: Stundenwerte (Schluessel = Stunde) und Satz zum letzten Wert
 
 async function load() {
@@ -75,11 +77,11 @@ async function load() {
 }
 
 // ---------------------------------------------------------------- Zeile ueber der Tabelle
+// Letzte Radarmessung der Stroemung, steht beim grossen Wert
 function headline() {
   const last = radar.at(-1);
-  $('now').innerHTML = last
-    ? `Strom gemessen (Radar ${fmt.hm.format(last.time)}): <b>${Math.round(last.speed * MPM)} m/min nach ${COMPASS[Math.round(last.dir / 22.5) % 16]}</b>`
-    : '';
+  measuredFlow = last ? `Strom gemessen ${fmt.hm.format(last.time)}: <b>${Math.round(last.speed * MPM)} m/min nach ${COMPASS[Math.round(last.dir / 22.5) % 16]}</b>` : '';
+  if (cols.length) glance(cols[state.selected]);
 }
 
 // ---------------------------------------------------------------- Tabelle
@@ -144,7 +146,7 @@ function body() {
 }
 
 // ---------------------------------------------------------------- Diagramm
-const CH = innerWidth < 700 ? 160 : 250, TOP = 12, BOTTOM = 8;
+const CH = innerWidth < 700 ? 130 : 200, TOP = 12, BOTTOM = 8;
 let yMax = 20;
 function chart() {
   const W = columnWidth(), width = cols.length * W, d = data.models;
@@ -167,9 +169,9 @@ function chart() {
     svg += `<path d="${path}" fill="none" stroke="${l.color}" stroke-width="${l.width}" ${l.dash ? `stroke-dasharray="${l.dash}"` : ''}/>`;
   }
   svg += `<line id="cursor" y1="0" y2="${CH}" stroke="#16232e80"/><g id="points"></g>`;
-  return `<svg width="${width}" height="${CH}">${svg}</svg><div id="tags"></div>`;
+  return `<svg width="${width}" height="${CH}">${svg}</svg>`;
 }
-const axis = () => `<svg width="30" height="${CH}">${Array.from({ length: yMax / 10 + 1 }, (_, k) => `<text x="0" y="${TOP + (1 - k * 10 / yMax) * (CH - TOP - BOTTOM) + 4}">${k * 10}</text>`).join('')}<text x="0" y="${CH / 2 - 14}">kn</text></svg>`;
+const axis = () => `<svg width="30" height="${CH}">${Array.from({ length: yMax / 10 + 1 }, (_, k) => `<text x="0" y="${TOP + (1 - k * 10 / yMax) * (CH - TOP - BOTTOM) + 4}">${k * 10}</text>`).join('')}<text x="0" y="${TOP + (1 - 5 / yMax) * (CH - TOP - BOTTOM) + 4}">kn</text></svg>`;
 const columnWidth = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--w'));
 const headWidth = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head'));
 
@@ -209,9 +211,7 @@ function render() {
     button.className = /^(Sa|So)/.test(weekday) ? 'weekend' : '';
     button.innerHTML = `${weekday}<span>${fmt.dayNumber.format(d.time * 1000).replace('.', '')}</span>`;
     button.dataset.from = start;
-    // zum Morgen des Tages springen, nicht nach Mitternacht
-    const morning = cols.findIndex((i, c) => c >= start && c < start + d.count && hourOf(times[i]) >= 9);
-    button.onclick = () => jump(morning < 0 ? start : morning);
+    button.onclick = () => jump(atClock(start, d.count));
     $('days').appendChild(button);
     column += d.count;
   }
@@ -231,10 +231,10 @@ function select(c) {
   const here = shown().map((m) => ({ m, v: data.models[m].speed[i], g: data.models[m].gust[i], d: data.models[m].dir[i] }))
     .filter((e) => e.v != null).sort((a, b) => b.v - a.v);
   $('points').innerHTML = here.map((e) => `<circle cx="${x}" cy="${TOP + (1 - e.v / yMax) * (CH - TOP - BOTTOM)}" r="4" fill="${models[e.m].color}"/>`).join('');
-  const tags = $('tags');
-  tags.innerHTML = here.map((e) => `<div><span>${e.d == null ? '' : arrow(e.d)} ${Math.round(e.v)}${e.g == null ? '' : ` (${Math.round(e.g)})`}</span><b style="background:${models[e.m].color}">${models[e.m].short}</b></div>`).join('');
-  const right = x + 10 + tags.offsetWidth < cols.length * W;
-  tags.style.left = `${right ? x + 10 : x - 10 - tags.offsetWidth}px`;
+  // Legende ueber dem Diagramm: im Vergleich je Modell der Wert zur gewaehlten Zeit
+  $('key').innerHTML = state.model < 0
+    ? here.map((e) => `<span><span class="dot" style="background:${models[e.m].color}"></span>${models[e.m].short} <b>${Math.round(e.v)}</b></span>`).join('')
+    : `<span style="color:${models[state.model].color}">▬ Wind</span><span style="color:${models[state.model].color}">┄ Böen</span>`;
 
   for (const b of $('days').children) {
     const from = +b.dataset.from, next = b.nextElementSibling ? +b.nextElementSibling.dataset.from : cols.length;
@@ -245,9 +245,8 @@ function select(c) {
   glance(i);
   const time = times[i], link = `karte.html?site=${site.id}&t=${time}`;
   const far = time > Date.now() / 1000 + 6.5 * 86400;
-  $('goto').href = far ? `karte.html?site=${site.id}` : link;
-  $('goto').textContent = far ? '3D-Karte (reicht 7 Tage) →' : `3D-Karte ${fmt.short.format(time * 1000)} →`;
-  $('open3d').href = $('goto').href;
+  $('open3d').href = far ? `karte.html?site=${site.id}` : link;
+  $('open3d').title = far ? 'Die 3D-Karte reicht 7 Tage' : `3D-Karte für ${fmt.short.format(time * 1000)}`;
 }
 
 // Auf einen Blick: alles Wichtige zum gewaehlten Zeitpunkt
@@ -274,28 +273,57 @@ function glance(i) {
       <span class="dir">${dir == null ? '' : `${arrow(dir)} ${COMPASS[Math.round(dir / 22.5) % 16]} ${Math.round(dir)}°`}</span>
       <span>${gust == null ? '' : `Böen ${Math.round(gust)}`}</span></div>
     <div class="facts">${facts.map((f) => `<span>${f}</span>`).join('')}</div>
+    ${measuredFlow ? `<div class="facts"><span>${measuredFlow}</span></div>` : ''}
     ${latest ? `<div class="facts"><span>${latest}</span></div>` : ''}`;
 }
 
-// Spalte an den linken Rand holen; dabei nicht vom Scroll-Ereignis ueberschreiben lassen
-let hold = 0;
+// Zeitpunkte passend zur Uhr: heute der naechstgelegene, an anderen Tagen dieselbe Uhrzeit wie jetzt
+const closest = (list, distance) => list.reduce((best, c) => (distance(c) < distance(best) ? c : best), list[0]);
+const toNow = () => closest(cols.map((_, c) => c), (c) => Math.abs(times[cols[c]] - Date.now() / 1000));
+function atClock(start, count) {
+  const day = Array.from({ length: count }, (_, k) => start + k);
+  if (dayOf(times[cols[start]]) === dayOf(Date.now() / 1000)) return toNow();
+  const hour = hourOf(Math.round(Date.now() / 3600000) * 3600);
+  return closest(day, (c) => Math.abs(hourOf(times[cols[c]]) - hour));
+}
+// Kommt die App nach laengerer Pause wieder nach vorn, steht sie noch auf der alten Zeit: auf jetzt stellen
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 20 * 60000 && data && cols.length) jump(toNow());
+});
+
+// Beim seitlichen Scrollen wandert die Auswahl mit und bleibt an derselben Stelle auf dem Bildschirm.
+// "offset" ist ihr Abstand in Spalten vom linken Rand; hoch und runter scrollen aendert nichts an der Zeit.
+let offset = 0, lastLeft = 0, hold = 0;
+const firstColumn = () => Math.round($('scroll').scrollLeft / columnWidth());
+// Antippen waehlt eine Zeit und merkt sich, wo sie steht
+function pick(c) {
+  select(c);
+  offset = state.selected - firstColumn();
+}
 // mit Station steht der gewaehlte Zeitpunkt nicht ganz links: davor bleiben die gemessenen Stunden zu sehen
 const lead = () => (site?.station ? (innerWidth < 700 ? 2 : 6) : 0);
+// Spalte an den linken Rand holen; dabei nicht vom Scroll-Ereignis ueberschreiben lassen
 function jump(c) {
   hold = Date.now() + 400;
   $('scroll').scrollLeft = Math.max(0, c - lead()) * columnWidth();
-  select(c);
+  lastLeft = $('scroll').scrollLeft;
+  pick(c);
 }
 $('scroll').addEventListener('scroll', () => {
+  const left = $('scroll').scrollLeft;
+  if (Math.abs(left - lastLeft) < 1) return;   // nur hoch oder runter
+  lastLeft = left;
   if (Date.now() < hold) return;
-  const c = Math.round($('scroll').scrollLeft / columnWidth()) + lead();
+  const c = firstColumn() + offset;
   if (c !== state.selected) select(c);
 }, { passive: true });
 $('scroll').addEventListener('click', (e) => {
   const chartCell = e.target.closest('#chartCell');
-  if (chartCell) { select(Math.floor((e.clientX - chartCell.getBoundingClientRect().left) / columnWidth())); return; }
+  if (chartCell) { pick(Math.floor((e.clientX - chartCell.getBoundingClientRect().left) / columnWidth())); return; }
   const cell = e.target.closest('[data-c]');
-  if (cell) select(+cell.dataset.c);
+  if (cell) pick(+cell.dataset.c);
 });
 
 // Messwerte der Station: letzter Wert, Verlauf zum Aufklappen
@@ -342,40 +370,29 @@ async function main() {
   };
 
   initRevierwahl($('sites'), sites, site, (s) => { location.search = `?site=${s.id}`; });
-  [-1, ...models.map((_, i) => i)].forEach((m) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = m < 0 ? 'Modellvergleich' : models[m].short;
-    button.setAttribute('aria-pressed', String(m === state.model));
-    button.onclick = () => {
-      state.model = m;
-      for (const b of $('models').children) if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', String(b === button));
-      if (data) render();
-    };
-    $('models').appendChild(button);
-  });
+  for (const m of [-1, ...models.map((_, i) => i)]) $('models').add(new Option(m < 0 ? 'Vergleich' : models[m].short, m));
+  $('models').value = String(state.model);
+  $('models').onchange = () => {
+    state.model = Number($('models').value);
+    if (data) render();
+  };
 
-  const about = document.createElement('button');
-  about.type = 'button';
-  about.textContent = 'ⓘ Info';
-  about.title = 'Über die Wettermodelle';
   // im Modellvergleich alle Boxen, sonst die des gewaehlten Modells
-  about.onclick = () => {
+  $('about').onclick = () => {
     $('infoText').innerHTML = modelBoxes(site.id, site.name, state.model < 0 ? models : [models[state.model]]);
     $('info').showModal();
     $('info').scrollTop = 0;
   };
-  $('models').appendChild(about);
   $('info').onclick = (e) => { if (e.target === $('info')) $('info').close(); };
 
   if (site.station) showStation();           // Messwerte kommen auch, wenn die Vorhersage ausfaellt
 
   await load();
   render();
-  const current = cols.findIndex((i) => times[i] >= Date.now() / 1000 - 3600);
-  if (current > 0) jump(current);              // bei "jetzt" beginnen, Vergangenes liegt links
-  $('source').innerHTML = (stand.problem ? `<b>⚠ ${stand.problem} Stand von ${fmt.short.format(stand.at)}.</b><br>` : '')
-    + `Abgerufen ${fmt.hm.format(stand.at)}. Wetter: <a href="https://open-meteo.com/">Open-Meteo</a>`
+  jump(toNow());                               // bei "jetzt" beginnen, Vergangenes liegt links
+  $('warn').hidden = !stand.problem;           // ein alter Stand muss sichtbar bleiben, nicht nur hinter dem Info-Knopf
+  $('warn').textContent = stand.problem ? `⚠ ${stand.problem} Stand von ${fmt.short.format(stand.at)}.` : '';
+  $('source').innerHTML = `Abgerufen ${fmt.hm.format(stand.at)}. Wetter: <a href="https://open-meteo.com/">Open-Meteo</a>`
     + `${PLACE[site.id].current ? ', Strom: <a href="https://www.icatmar.cat">ICATMAR</a>' : ''} (CC BY 4.0). Ohne Gewähr.`;
 }
 

@@ -218,6 +218,62 @@
    "hasDepth": true
   },
   {
+   "id": "steinhude",
+   "name": "Steinhuder Meer",
+   "label": "Steinhuder Meer (Niedersachsen)",
+   "timezone": "Europe/Berlin",
+   "models": [
+    {
+     "id": "dwd_icon_d2",
+     "name": "ICON-D2",
+     "grid": "2 km",
+     "km": 2.2,
+     "color": "#2a78d6",
+     "fine": true
+    },
+    {
+     "id": "dwd_icon_eu",
+     "name": "ICON-EU",
+     "grid": "7 km",
+     "km": 7,
+     "color": "#eb6834",
+     "fine": false
+    },
+    {
+     "id": "dmi_harmonie_arome_europe",
+     "name": "HARMONIE DMI",
+     "grid": "2 km",
+     "km": 2,
+     "color": "#1baf7a",
+     "fine": true
+    },
+    {
+     "id": "ecmwf_ifs",
+     "name": "ECMWF",
+     "grid": "9 km",
+     "km": 9,
+     "color": "#e87ba4",
+     "fine": false
+    }
+   ],
+   "attribution": [
+    "Gelände und Oberfläche: © GeoBasis-DE/LGLN 2016 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), Daten geändert."
+   ],
+   "waterKind": "lake",
+   "hasDepth": false,
+   "station": {
+    "provider": "dwd",
+    "wmo": true,
+    "code": "10334",
+    "name": "Wunstorf (DWD)",
+    "lat": 52.4626,
+    "lon": 9.4245,
+    "where": "Station an Land beim Fliegerhorst, knapp 3 km östlich vom Ufer",
+    "credit": "Deutscher Wetterdienst über Bright Sky (CC BY 4.0)",
+    "url": "https://brightsky.dev"
+   }
+  },
+  {
    "id": "torbole",
    "name": "Torbole",
    "label": "Torbole (Gardasee)",

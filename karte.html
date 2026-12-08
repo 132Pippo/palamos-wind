@@ -32,12 +32,21 @@
   #grip { display: none; }
   #siteButtons { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 0; }
   #siteButtons button { flex: 1; }
-  #home { display: flex; align-items: center; padding: 0 10px; border: 1px solid #16232e2e; border-radius: 9px; color: inherit; text-decoration: none; white-space: nowrap; }
+  .ansicht { order: 2; display: flex; border: 1px solid #16232e; border-radius: 9px; overflow: hidden; background: #fff; }
+  .ansicht > * { display: flex; align-items: center; min-height: 36px; padding: 0 12px; color: inherit; text-decoration: none; font-weight: 600; white-space: nowrap; }
+  .ansicht [aria-current] { background: #16232e; color: #fff; }
+  /* Diese Schalter bedient der Knopf "Ebenen" auf der Karte */
+  label.ebene { display: none; }
   #tabs { display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid #16232e1c; }
   #tabs button { flex: 1; padding: 6px 2px; }
   #body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 14px 14px; overscroll-behavior: contain; }
   #timebar { position: fixed; left: calc(50% + 176px); transform: translateX(-50%); bottom: 12px; width: min(520px, calc(100% - 400px)); background: rgba(255,255,255,.96); border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.18); padding: 6px 14px; box-sizing: border-box; }
-  #timebar .line { display: flex; justify-content: space-between; gap: 10px; }
+  #timebar .line { flex: none; min-width: 52px; text-align: right; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  #tbWind { display: block; font-size: 12px; white-space: nowrap; }
+  #dock[data-view=wind] #tbWind:not(.sim) { display: none; }        /* der Windwert steht schon darueber */
+  #wDayChips { display: flex; gap: 4px; margin-bottom: 4px; }
+  #wDayChips button { flex: 1; min-width: 0; min-height: 30px; padding: 2px 1px; font-size: 12px; white-space: nowrap; }
+  #wDayChips button.weekend:not([aria-pressed=true]) { color: #a4361f; }
 
   .seg { display: flex; margin: 4px 0; }
   .seg button { flex: 1; border-radius: 0; margin-left: -1px; }
@@ -85,9 +94,9 @@
   #radarBadge { top: 12px; left: calc(50% + 176px); transform: translateX(-50%); white-space: nowrap; }
   #moveBar { position: fixed; top: 76px; left: calc(50% + 176px); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; white-space: nowrap; z-index: 4; }
 
-  #windScale { top: 12px; left: calc(50% + 176px); transform: translateX(-50%); width: 300px; }
-  #windScale .bar { height: 12px; border-radius: 4px; }
-  #windScale .ticks { display: flex; justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #windScale { top: 12px; left: calc(50% + 176px); transform: translateX(-50%); width: 260px; padding: 6px 10px; }
+  #windScale .bar { height: 8px; border-radius: 4px; }
+  #windScale .ticks { display: flex; justify-content: space-between; font-size: 11px; font-variant-numeric: tabular-nums; }
   @media (max-width: 1100px) { #radarBadge { left: 364px; right: 80px; transform: none; white-space: normal; } }
 
   /* ------------------------------------------------ Handy: Blatt von unten */
@@ -110,19 +119,23 @@
     #info { top: 62px; bottom: auto; right: 8px; max-width: 190px; font-size: 12px; }
     #radarBadge { top: 62px; left: 8px; right: 8px; transform: none; white-space: normal; font-size: 12px; }
     #info.filled ~ #radarBadge { right: 206px; }
-    #windScale { top: 62px; left: 8px; right: auto; transform: none; width: 230px; padding: 6px 9px; }
+    #windScale { top: 58px; left: 8px; right: auto; transform: none; width: 200px; padding: 4px 8px; }
     #moveBar { top: 62px; left: 8px; right: 8px; transform: none; justify-content: space-between; white-space: normal; }
   }
-  #layers { position: fixed; right: 12px; top: 80px; display: flex; flex-direction: column; gap: 6px; z-index: 3; }
-  #layers button { min-width: 76px; padding: 6px 10px; box-shadow: 0 2px 8px rgba(0,0,0,.18); font-size: 13px; }
+  #layers { position: fixed; right: 12px; top: 80px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; z-index: 5; }
+  #layers > button { padding: 6px 12px; box-shadow: 0 2px 8px rgba(0,0,0,.18); font-size: 13px; font-weight: 600; }
+  #layers .liste { background: #fff; border-radius: 11px; box-shadow: 0 3px 14px #0004; padding: 4px; min-width: 170px; }
+  #layers .liste button { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 42px; padding: 6px 10px; border: 0; background: none; color: inherit; font-weight: 400; }
+  #layers .liste button::after { content: ''; width: 34px; height: 20px; border-radius: 10px; flex: none; background: radial-gradient(circle at 10px 10px, #fff 8px, #c5ced6 8.5px); }
+  #layers .liste button[aria-checked=true]::after { background: radial-gradient(circle at 24px 10px, #fff 8px, #16232e 8.5px); }
   .play { display: flex; align-items: center; gap: 8px; }
   .play button { min-height: 30px; width: 36px; padding: 0; flex: none; font-size: 12px; }
   @media (max-width: 700px) {
     #layers { right: 8px; top: 60px; }
-    #layers button { min-width: 66px; min-height: 34px; padding: 4px 8px; }
     #info { top: 150px; left: 8px; right: auto; }
     #siteButtons { background: none; box-shadow: none; padding: 0; overflow: visible; }
-    #home { background: rgba(255,255,255,.95); min-height: 38px; }
+    .ansicht > * { padding: 0 8px; font-size: 13px; }
+    #radarBadge { right: 116px; }
   }
   .mbox { margin: 5px 0; padding: 6px 8px; background: #16232e0d; border-radius: 8px; }
   .mnote { color: #5a6a78; }
@@ -132,9 +145,9 @@
 </script>
 </head>
 <body>
-<div id="dock" class="s-peek">
+<div id="dock" class="s-peek" data-view="wind">
   <button type="button" id="grip" aria-label="Menü größer oder kleiner"></button>
-  <div id="siteButtons" role="group" aria-label="Revier wählen"><a id="home" href="./" title="Zur Wetterübersicht">☰ Wetter</a></div>
+  <div id="siteButtons" role="group" aria-label="Revier wählen"><nav class="ansicht" aria-label="Ansicht"><a id="home" href="./">Wetter</a><span aria-current="page">3D-Karte</span></nav></div>
   <nav id="tabs">
     <button type="button" data-tab="wind" aria-pressed="true">Wind</button>
     <button type="button" data-tab="current" id="tabCurrent" aria-pressed="false" hidden>Strömung</button>
@@ -142,19 +155,19 @@
     <button type="button" data-tab="map" aria-pressed="false">Karte</button>
   </nav>
   <div id="timebar">
-    <div class="line"><b id="wTime">–</b><span id="tbWind"></span></div>
-    <div class="play"><button type="button" id="wPlay" aria-label="Zeit abspielen">▶</button><input type="range" id="wSlider" step="1" aria-label="Zeitpunkt der Windvorhersage"></div>
+    <div id="wDayChips" role="group" aria-label="Tag"></div>
+    <div class="play"><button type="button" id="wPlay" aria-label="Zeit abspielen">▶</button><input type="range" id="wSlider" step="1" aria-label="Uhrzeit der Windvorhersage"><div class="line"><b id="wTime">–</b><span id="tbWind"></span></div></div>
   </div>
   <div id="body">
 
   <section data-pane="wind" id="windContent">
     <div class="why wxWarn" hidden></div>
-    <div class="why" id="wStation" hidden></div>
     <div id="wHead"><span class="big">…</span></div>
-    <label><input type="checkbox" id="wColors"> <b>Windfarben auf der Karte</b></label>
+    <div class="why" id="wStation" hidden></div>
+    <label class="ebene"><input type="checkbox" id="wColors"> <b>Windfarben auf der Karte</b></label>
     <div class="seg" id="wTerrain" hidden><button type="button" data-v="terrain">mit Gelände</button><button type="button" data-v="raw">nur Wettermodell</button></div>
     <div><small id="wTerrainNote"></small></div>
-    <label hidden><input type="checkbox" id="wTurb"> <b>Windunruhe auf der Karte</b></label>
+    <label class="ebene" hidden><input type="checkbox" id="wTurb"> <b>Windunruhe auf der Karte</b></label>
     <div><small id="wTurbNote"></small></div>
     <div id="wLocal"></div>
     <div id="wAgree"></div>
@@ -242,15 +255,15 @@
         <button type="button" id="rCenter" class="wide">Bahn in die Bildmitte holen</button>
       </details>
     </div>
-    <label><input type="checkbox" id="rShow"> Bahn auf der Karte zeigen</label>
-    <label hidden><input type="checkbox" id="areas" checked> Bahngebiete zeigen</label>
+    <label class="ebene"><input type="checkbox" id="rShow"> Bahn auf der Karte zeigen</label>
+    <label class="ebene" hidden><input type="checkbox" id="areas" checked> Bahngebiete zeigen</label>
     <div><small id="areasNote"></small></div>
   </section>
 
   <section data-pane="map" hidden>
     <div class="seg"><button type="button" id="top">Draufsicht</button><button type="button" id="persp">Schrägansicht</button></div>
     <label>Überhöhung: <b id="exVal"></b><input type="range" id="exag" min="1" max="10" step="0.5" value="4"></label>
-    <label><input type="checkbox" id="wLines" checked> Wind-Stromlinien</label>
+    <label class="ebene"><input type="checkbox" id="wLines" checked> Wind-Stromlinien</label>
     <label><input type="checkbox" id="contours" checked> Tiefenlinien (5 m)</label>
     <label><input type="checkbox" id="water"> Wasseroberfläche</label>
     <label><input type="checkbox" id="buildings" checked> Gebäude</label>

@@ -20,16 +20,35 @@
   [hidden] { display: none !important; }
   header { display: flex; align-items: center; gap: 6px; padding: 8px 10px 2px; background: var(--page); }
   header .sites { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }   /* eine Zeile zum Wischen */
-  header .map, .strip button { background: var(--panel); border: 1px solid var(--edge); border-radius: 9px; }
+  .strip button { background: var(--panel); border: 1px solid var(--edge); border-radius: 9px; }
   .strip button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  header .map { margin-left: auto; }
+  .ansicht { display: flex; flex: none; border: 1px solid var(--accent); border-radius: 9px; overflow: hidden; background: var(--panel); }
+  .ansicht > * { display: flex; align-items: center; min-height: 36px; padding: 0 12px; color: inherit; text-decoration: none; font-weight: 600; white-space: nowrap; }
+  .ansicht [aria-current] { background: var(--accent); color: #fff; }
+  #about { margin-left: auto; padding: 0 8px; font-size: 22px; flex: none; }
+  #warn { padding: 4px 12px; background: #fde8e6; font-size: 13px; }
+  @media (max-width: 420px) { header { gap: 4px; } .ansicht > * { padding: 0 8px; font-size: 13px; } #about { padding: 0 2px; } header .rw-button { padding: 6px 9px; gap: 5px; } }
   .strip { display: flex; gap: 6px; overflow-x: auto; padding: 4px 10px; scrollbar-width: none; flex: none; background: var(--page); }
   .strip::-webkit-scrollbar { display: none; }
   #days button { flex-direction: column; min-width: 46px; padding: 3px 8px; line-height: 1.2; font-weight: 600; }
   #days button.weekend { color: #a4361f; }
   #days button.weekend[aria-pressed=true] { color: #fff; }
-  #now { padding: 0 12px 6px; color: var(--dim); font-size: 12px; background: var(--page); }
-  #now b { color: var(--text); }
+  #top { flex: none; display: flex; flex-direction: column; }
+  #bar { display: flex; align-items: center; min-width: 0; background: var(--page); padding-left: 10px; }
+  #models { flex: none; width: 108px; min-height: 40px; font: 600 14px system-ui, sans-serif; color: #fff; background: var(--accent); border: 1px solid var(--accent); border-radius: 9px; padding: 0 4px; }
+  #models option { color: var(--text); background: #fff; }
+  #days { flex: 1; min-width: 0; padding-left: 6px; }
+  #key { flex: none; display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 4px 12px; border-top: 1px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
+  #key:empty { display: none; }
+  #key span { white-space: nowrap; }
+  /* am Rechner steht der grosse Wert neben der Tagesauswahl */
+  @media (min-width: 900px) {
+    #top { flex-direction: row-reverse; align-items: stretch; background: var(--page); }
+    #bar { flex: 1; justify-content: flex-start; }
+    #models { width: 170px; }
+    #days { flex: 0 1 auto; }
+    #glance { flex: none; width: 440px; background: var(--bg); }
+  }
   #scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--line); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   table { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; text-align: center; }
   th, td { padding: 0; height: 32px; overflow: hidden; white-space: nowrap; }
@@ -57,16 +76,9 @@
   #chartCell svg { display: block; }
   tbody th svg text { fill: var(--dim); font-size: 11px; }
   #chartCell text { fill: var(--dim); font-size: 11px; }
-  #tags { position: absolute; top: 6px; pointer-events: none; z-index: 1; }
-  #tags div { display: flex; align-items: center; background: #fffffff2; box-shadow: 0 1px 4px #16232e33; border-radius: 6px; margin-bottom: 3px; font-size: 12px; width: max-content; }
-  #tags div span { padding: 2px 7px; }
-  #tags div b { padding: 2px 7px; border-radius: 0 6px 6px 0; color: #fff; font-weight: 600; }
   #step { min-height: 26px; padding: 2px 10px; font-weight: 700; background: var(--panel); border: 1px solid var(--edge); }
-  footer { display: flex; align-items: center; gap: 10px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--page); }
-  footer small { color: var(--dim); font-size: 11px; flex: 1; }
-  footer a { color: var(--dim); }
-  footer #offline { flex: none; }
-  footer a.button { background: var(--accent); color: #fff; font-weight: 600; }
+  #scroll { padding-bottom: env(safe-area-inset-bottom); }
+  #source a { color: inherit; }
   #error { padding: 20px; }
   @media (min-width: 900px) { :root { --w: 50px; --head: 104px; } }
   dialog#info { border: 1px solid var(--edge); border-radius: 12px; padding: 14px 16px; max-width: min(560px, 94vw); max-height: 82vh; color: var(--text); }
@@ -100,20 +112,26 @@
 <body>
 <header>
   <div class="sites" id="sites" role="group" aria-label="Revier wählen"></div>
-  <a class="button map" id="open3d" href="karte.html">3D-Karte</a>
+  <nav class="ansicht" aria-label="Ansicht"><span aria-current="page">Wetter</span><a id="open3d" href="karte.html">3D-Karte</a></nav>
+  <button type="button" id="about" aria-label="Info zu Modellen und Quellen" title="Modelle und Quellen">ⓘ</button>
 </header>
-<div class="strip" id="models" role="group" aria-label="Wettermodell"></div>
-<div class="strip" id="days" role="group" aria-label="Tag"></div>
-<div id="glance" hidden></div>
-<div id="now"></div>
+<div id="top">
+  <div id="bar">
+    <select id="models" aria-label="Wettermodell"></select>
+    <div class="strip" id="days" role="group" aria-label="Tag"></div>
+  </div>
+  <div id="glance" hidden></div>
+</div>
 <div id="station" hidden></div>
+<div id="warn" hidden></div>
+<div id="key"></div>
 <div id="scroll"><div id="error">Lade Wettermodelle …</div></div>
-<footer>
-  <small id="source">Modellwerte ohne Gewähr, nicht zur Navigation.</small>
-  <small id="offline" hidden title="Karte und Rechnungen dieses Reviers sind auf dem Gerät gespeichert">✓ offline</small>
-  <a class="button" id="goto" href="karte.html">3D-Karte →</a>
-</footer>
-<dialog id="info"><div id="infoText"></div><form method="dialog"><button type="submit">Schließen</button></form></dialog>
+<dialog id="info">
+  <div id="infoText"></div>
+  <p class="mnote" id="source">Modellwerte ohne Gewähr, nicht zur Navigation.</p>
+  <p class="mnote" id="offline" hidden>✓ Karte und Rechnungen dieses Reviers sind für den Betrieb ohne Netz gespeichert.</p>
+  <form method="dialog"><button type="submit">Schließen</button></form>
+</dialog>
 <script type="module" src="uebersicht.js"></script>
 </body>
 </html>

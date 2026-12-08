@@ -1,14 +1,14 @@
 {
  "app": {
   "./": "",
-  "app.js": "3355ce56d92e",
+  "app.js": "3ea542156bb6",
   "areas.js": "1959c0e6a474",
-  "course.js": "ee3c10031f14",
+  "course.js": "4993ec77ce59",
   "current.js": "c31620ac9f6d",
   "data/classes.json": "8c54e71a9c4a",
-  "data/sites.json": "087056149d75",
+  "data/sites.json": "014353d26e7d",
   "dmi.js": "a4f4d2f5834c",
-  "ebenen.js": "22a10b913fe4",
+  "ebenen.js": "329d2b9610b8",
   "fluesse.js": "e2d1d185c187",
   "gesten.js": "39aa336aa96b",
   "icatmar.js": "4fd1bdbe99ce",
@@ -16,20 +16,20 @@
   "icon-192.png": "074cbbeac3e7",
   "icon-512.png": "11aac7632203",
   "icon-maske-512.png": "1eaf2c5c737d",
-  "index.html": "e6534bb48b38",
-  "karte.html": "a8af010fb92c",
+  "index.html": "4829328cdd94",
+  "karte.html": "712f7301b181",
   "manifest.webmanifest": "9a6375003e03",
   "modellinfo.js": "1070bb98b43b",
   "offline.js": "01f03ad454d2",
   "revierwahl.js": "7b411cd1f377",
   "station.js": "bf46b44f9ca5",
   "stationmarke.js": "ccf17b6aac24",
-  "uebersicht.js": "396406745d25",
+  "uebersicht.js": "062017fb162c",
   "vendor/OrbitControls.js": "09d3d988419b",
   "vendor/three.core.js": "1d4701bd2f23",
   "vendor/three.module.js": "f7cfa843487e",
   "wetter.js": "cf4a82cc23ca",
-  "wind.js": "727ccdba84c8",
+  "wind.js": "7a8b88548dc9",
   "windfarben.js": "275f33858856"
  },
  "sites": {
@@ -116,6 +116,13 @@
    "data/rantzausminde/meta.json": "95dd387f7be0",
    "data/rantzausminde/source.bin": "bf7b1d4bb252",
    "data/rantzausminde/terrain.bin": "bc1302e608ca"
+  },
+  "steinhude": {
+   "data/steinhude/buildings.json": "e160c57c3cb0",
+   "data/steinhude/canopy.bin": "6581352d50af",
+   "data/steinhude/meta.json": "33c17704ed74",
+   "data/steinhude/source.bin": "e30a631cf336",
+   "data/steinhude/terrain.bin": "44a7a6335046"
   },
   "torbole": {
    "data/torbole/buildings.json": "cf352da7cd5b",

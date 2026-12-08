@@ -219,7 +219,10 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     label.renderOrder = 23;
     group.add(label);
   }
+  let drawnAt = null;                           // Bezugspunkt, an dem die Zeichnung zuletzt gebaut wurde
   function draw() {
+    group.position.set(0, 0, 0);
+    drawnAt = ref && { ...ref };
     for (const child of [...group.children]) {
       if (child.isSprite) { child.material.map.dispose(); child.material.dispose(); }   // die Sprite-Geometrie ist geteilt
       else child.geometry.dispose();
@@ -579,37 +582,56 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     const v = new THREE.Vector3(p.x, p.y, 25).project(camera);
     return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
   };
-  let grab = null, queued = false;
+  // Beim Ziehen wird nur die fertige Zeichnung mitgeschoben. Leylines, Zeiten und Hinweise zu rechnen
+  // dauert zu lange fuer jede Bewegung, das geschieht erst beim Loslassen.
+  const shift = () => { if (drawnAt) group.position.set(ref.x - drawnAt.x, ref.y - drawnAt.y, 0); };
+  // Abstand eines Bildschirmpunkts zur Strecke zwischen zwei Bahnpunkten, in Pixeln
+  const gap = (x, y, a, b) => {
+    const [ax, ay] = screen(a), [bx, by] = screen(b);
+    const along = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+    return Math.hypot(ax + along * (bx - ax) - x, ay + along * (by - ay) - y);
+  };
+  // Greifbar sind Tonnen und Boote, etwas knapper auch die Bahn- und Startlinien
+  const touched = (e) => {
+    const c = course, touch = e.pointerType === 'touch';
+    const marks = [c.ref, c.mark1, c.mark2, c.start, c.finish, c.pin, c.boat];
+    const lines = [[c.start, c.mark1], [c.mark1, c.mark2], [c.mark2, c.ref], [c.pin, c.boat], [c.finishA, c.finishB]];
+    return marks.some((p) => gap(e.clientX, e.clientY, p, p) < (touch ? 34 : 18))
+      || lines.some(([a, b]) => gap(e.clientX, e.clientY, a, b) < (touch ? 18 : 10));
+  };
+  let grab = null;
+  const drop = () => { grab = null; controls.enabled = true; update(); };
   dom.addEventListener('pointerdown', (e) => {
-    if (!active || !course || moving || e.button !== 0 || e.shiftKey) return;
-    const handles = [course.ref, course.mark1, course.mark2, course.start, course.finish, course.pin, course.boat];
-    const near = handles.some((p) => { const [x, y] = screen(p); return Math.hypot(x - e.clientX, y - e.clientY) < (e.pointerType === 'touch' ? 34 : 18); });
-    if (!near) return;
+    if (grab && !e.isPrimary) {                  // zweiter Finger: doch zoomen oder drehen, Bahn zurueck
+      ref = grab.from;
+      drop();
+      return;
+    }
+    if (!active || !course || moving || !e.isPrimary || e.button !== 0 || e.shiftKey || !touched(e)) return;
     const hit = onPlane(e);
     if (!hit) return;
-    grab = { dx: ref.x - hit.x, dy: ref.y - hit.y };
+    grab = { dx: ref.x - hit.x, dy: ref.y - hit.y, from: { ...ref } };
     controls.enabled = false;                    // waehrend des Ziehens dreht sich die Karte nicht
   }, { capture: true });
-  addEventListener('pointermove', (e) => {
-    if (!grab) return;
+  const follow = (e) => {
     const hit = onPlane(e);
-    if (!hit) return;
-    ref = { x: hit.x + grab.dx, y: hit.y + grab.dy };
-    if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; update(); }); }
+    if (hit) ref = { x: hit.x + grab.dx, y: hit.y + grab.dy };
+  };
+  addEventListener('pointermove', (e) => {
+    if (!grab || !e.isPrimary) return;
+    follow(e);
+    shift();
   });
   const release = (e) => {
-    if (!grab) return;
-    const hit = e.type === 'pointerup' && onPlane(e);
-    if (hit) ref = { x: hit.x + grab.dx, y: hit.y + grab.dy };
-    grab = null;
-    controls.enabled = true;
-    update();
+    if (!grab || !e.isPrimary) return;
+    if (e.type === 'pointerup') follow(e);
+    drop();
   };
   addEventListener('pointerup', release);
   addEventListener('pointercancel', release);
 
   // ---------------------------------------------------------------- Versetzen: Karte unter der Bahn schieben
-  let moving = null;
+  let moving = null, settle = 0;
   function startMoving() {
     if (!course) return;
     show();
@@ -638,7 +660,9 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     const next = { x: controls.target.x - (mid.x - ref.x), y: controls.target.y - (mid.y - ref.y) };
     if (Math.hypot(next.x - ref.x, next.y - ref.y) < 0.5) return;
     ref = next;
-    if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; update(); }); }
+    shift();
+    clearTimeout(settle);                        // neu rechnen, sobald die Karte kurz stillsteht
+    settle = setTimeout(update, 200);
   });
   $('rMove').onclick = startMoving;
   $('moveDone').onclick = stopMoving;

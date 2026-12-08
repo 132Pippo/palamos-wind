@@ -245,6 +245,7 @@ async function main() {
   function showTab(name) {
     if (name === tab) { if (phone.matches) setSheet(sheet() === 'peek' ? 'half' : 'peek'); return; }
     tab = name;
+    dock.dataset.view = name;
     for (const b of $('tabs').children) b.setAttribute('aria-pressed', String(b.dataset.tab === name));
     for (const p of document.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== name;
     $('body').scrollTop = 0;

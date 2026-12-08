@@ -518,8 +518,8 @@ export async function initWind(ctx) {
   $('wBoost').closest('label').hidden = !cases.length;
   $('wLineColor').closest('label').hidden = !cases.length;
   const SCALE = [0, 5, 8, 11, 14, 18, 23, 28, 35];
-  const speedScale = () => `<div class="bar" style="background:linear-gradient(90deg,${SCALE.map((v, i) => `rgb(${blend(WIND, v)}) ${i / (SCALE.length - 1) * 100}%`)})"></div>`
-    + `<div class="ticks">${SCALE.map((v) => `<span>${v}</span>`).join('')}</div>`;
+  const speedScale = (unit = '') => `<div class="bar" style="background:linear-gradient(90deg,${SCALE.map((v, i) => `rgb(${blend(WIND, v)}) ${i / (SCALE.length - 1) * 100}%`)})"></div>`
+    + `<div class="ticks">${SCALE.map((v, i) => `<span>${v}${i === SCALE.length - 1 ? unit : ''}</span>`).join('')}</div>`;
   if (!cases.length) for (const o of [...$('wMap').options]) if (o.value === 'turn' || o.value === 'factor') o.remove();
   $('wMap').closest('label').hidden = false;
   $('wMode').closest('label').hidden = !cases.length;
@@ -640,8 +640,8 @@ export async function initWind(ctx) {
         : '<small>Für diese Windrichtung nicht gerechnet.</small>';
       return;
     }
-    $('windScale').innerHTML = speedScale()
-      + `<small>kn${range ? ` · auf dem Wasser jetzt ${range[0].toFixed(0)} bis ${range[1].toFixed(0)}` : ''}</small>`;
+    $('windScale').innerHTML = speedScale(' kn')
+      + (range ? `<small>auf dem Wasser jetzt ${range[0].toFixed(0)} bis ${range[1].toFixed(0)} kn</small>` : '');
   }
   function drawLines() {
     ring.visible = selected != null;
@@ -670,8 +670,9 @@ export async function initWind(ctx) {
   }
 
   function drawTable() {
-    $('wTime').textContent = fmtTime.format(times[t] * 1000);
+    syncTime();
     const now = valueAt(model, t);
+    $('tbWind').classList.toggle('sim', mode.startsWith('test:'));   // der Hinweis auf die Simulation bleibt immer sichtbar
     $('tbWind').textContent = mode.startsWith('test:') ? `Simulation: 10 kn ${dirText(+mode.slice(5))}`
       : now ? `${now.speed.toFixed(0)} kn ${dirText(now.dir)}` : '';
     $('wHead').innerHTML = now
@@ -707,6 +708,42 @@ export async function initWind(ctx) {
   // Zwei getrennte Diagramme: Geschwindigkeit (Linien) und Richtung (Punkte, kein Sprung bei Nord)
   const CW = 300, PAD = 26, SH = 100, DH = 80, GAP = 18;
   const end = () => Math.min(times.length - 1, start + days * 24);
+
+  // ---- Zeitleiste: Knoepfe fuer die Tage, der Regler umfasst nur den gewaehlten Tag
+  const dayParts = new Intl.DateTimeFormat('de-DE', { timeZone: ctx.site.timezone, weekday: 'short', day: 'numeric', hour: '2-digit', hourCycle: 'h23' });
+  const stamp = (i) => Object.fromEntries(dayParts.formatToParts(times[i] * 1000).map((p) => [p.type, p.value]));
+  let chips = '';
+  function syncTime() {
+    const dayList = [];
+    for (let i = start; i <= Math.min(times.length - 1, start + 7 * 24); i++) {
+      const s = stamp(i);
+      if (dayList.at(-1)?.day !== s.day) dayList.push({ day: s.day, weekday: s.weekday.replace('.', ''), from: i, to: i });
+      else dayList.at(-1).to = i;
+    }
+    // ein angeschnittener letzter Tag mit nur ein, zwei Stunden bekommt keinen Knopf
+    for (let k = dayList.length - 1; k > 0; k--) if (dayList[k].to - dayList[k].from < 3 && t < dayList[k].from) dayList.splice(k, 1);
+    const today = dayList.find((d) => t >= d.from && t <= d.to) ?? dayList[0];
+    const key = `${times[start]}/${dayList.length}`;
+    if (key !== chips) {
+      chips = key;
+      $('wDayChips').innerHTML = dayList.map((d) => `<button type="button" class="${/^S[ao]/.test(d.weekday) ? 'weekend' : ''}">${d.weekday} <span>${d.day}</span></button>`).join('');
+    }
+    [...$('wDayChips').children].forEach((button, k) => {
+      const d = dayList[k];
+      button.setAttribute('aria-pressed', String(d === today));
+      button.onclick = () => {                      // gleiche Uhrzeit am anderen Tag
+        const hour = +stamp(t).hour;
+        let best = d.from;
+        for (let i = d.from; i <= d.to; i++) if (Math.abs(+stamp(i).hour - hour) < Math.abs(+stamp(best).hour - hour)) best = i;
+        if (best > end()) { days = 7; $('wDays').value = '7'; }
+        setHour(best);
+      };
+    });
+    Object.assign($('wSlider'), { min: today.from, max: today.to });
+    $('wSlider').value = t;
+    $('wTime').textContent = `${stamp(t).hour}:00`;
+    $('wTime').title = fmtTime.format(times[t] * 1000);
+  }
   const xOf = (i) => PAD + (i - start) / (end() - start) * (CW - PAD - 4);
 
   function drawChart() {
@@ -775,7 +812,7 @@ export async function initWind(ctx) {
   $('wChart').addEventListener('click', (e) => { if (times.length) setHour(hourAt(e)); });
   $('wSlider').oninput = (e) => setHour(+e.target.value);
   $('wModel').onchange = (e) => { model = +e.target.value; draw(); };
-  $('wDays').onchange = (e) => { days = +e.target.value; $('wSlider').max = end(); setHour(Math.min(t, end())); };
+  $('wDays').onchange = (e) => { days = +e.target.value; setHour(Math.min(t, end())); };
   $('wMode').onchange = (e) => { mode = e.target.value; draw(); };
   $('wMap').onchange = (e) => {
     mapKind = e.target.value;
@@ -831,8 +868,8 @@ export async function initWind(ctx) {
         }
         wanted = 0;
       }
-      t = Math.max(start, Math.min(t || start, end()));
-      Object.assign($('wSlider'), { min: start, max: end(), value: t });
+      const nearest = times.findIndex((time) => time >= now - 1800);   // die Stunde, die der Uhr am naechsten ist
+      t = Math.max(start, Math.min(t || nearest, end()));
       $('wStatus').textContent = `Abgerufen ${fmtTime.format(fresh.at)} (Ortszeit)`;
       draw();
     } catch (err) {
@@ -844,7 +881,6 @@ export async function initWind(ctx) {
       times = Array.from({ length: 169 }, (_, i) => hour + i * 3600);
       data = MODELS.map(() => points.map(() => times.map(() => null)));
       start = 0; t = 0; drawn = '';
-      Object.assign($('wSlider'), { min: start, max: end(), value: t });
       if (cases.length) {
         const west = cases.reduce((a, b) => (angleDiff(b.dir, 270) < angleDiff(a.dir, 270) ? b : a));
         mode = `test:${west.dir}`;
