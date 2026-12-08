@@ -34,8 +34,36 @@ export async function loadRadar() {
   }).filter(Boolean);
 }
 
-// Prognose des Meeresmodells (ca. 1,3 km, stuendlich), gemittelt ueber dieselbe Zone wie das Radar
+// Prognose. Normalfall: ICATMAR. Nur wenn deren Server nicht antwortet oder die Prognose abgelaufen ist, kommt
+// ersatzweise das grobe Meeresmodell von Open-Meteo; die Liste traegt dann "fallback = true".
 export async function loadForecast() {
+  let own = null, problem = null;
+  try { own = await loadOwn(); } catch (e) { problem = e; }
+  if (own?.length && own.at(-1).time >= Date.now()) return own;
+  try {
+    return await loadCoarse();
+  } catch (e) {
+    console.warn(e);
+    if (own) return own;            // abgelaufene Prognose; die Seiten sagen dann, bis wann sie reicht
+    throw problem ?? e;
+  }
+}
+
+// Ersatz: Open-Meteo (Meeresmodell mit rund 8 km Gitter), an einem Punkt vor der Bucht
+async function loadCoarse() {
+  const response = await fetch('https://marine-api.open-meteo.com/v1/marine?latitude=41.82&longitude=3.23&cell_selection=sea'
+    + '&hourly=ocean_current_velocity,ocean_current_direction&wind_speed_unit=kn&timeformat=unixtime&past_days=1&forecast_days=5');
+  if (!response.ok) throw new Error(`Ersatzmodell nicht erreichbar (HTTP ${response.status})`);
+  const { hourly, hourly_units: units } = await response.json();
+  if (units.ocean_current_velocity !== 'kn') throw new Error('Ersatzmodell liefert eine unerwartete Einheit');
+  const list = hourly.time.map((t, i) => ({ time: new Date(t * 1000), speed: hourly.ocean_current_velocity[i], dir: hourly.ocean_current_direction[i], cells: null }))
+    .filter((f) => f.speed != null && f.dir != null);
+  if (!list.length) throw new Error('Ersatzmodell ohne Werte');
+  return Object.assign(list, { fallback: true });
+}
+
+// Prognose des ICATMAR-Meeresmodells (ca. 1,3 km, stuendlich), gemittelt ueber dieselbe Zone wie das Radar
+async function loadOwn() {
   const range = `[0:1:last][(0.0)][(${BOX.lat[0]}):1:(${BOX.lat[1]})][(${BOX.lon[0]}):1:(${BOX.near})]`;
   const { table } = await jsonp('sea_surface_forecast', ['UO', 'VO'].map((v) => v + range).join(','));
   const hours = new Map();

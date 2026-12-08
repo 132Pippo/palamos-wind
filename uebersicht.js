@@ -8,6 +8,7 @@ import { initRevierwahl } from './revierwahl.js';
 import { loadDmi } from './dmi.js';
 import { keepOffline } from './offline.js';
 import { storm, summary, dayWarning, WET } from './gewitter.js';
+import { initBriefing } from './briefing.js';
 
 const $ = (id) => document.getElementById(id);
 const PLACE = {                       // Abfragepunkt auf dem Wasser
@@ -37,6 +38,7 @@ const state = { model: -1, step: 1, selected: 0 };
 let site, models, fmt, data = null, times = [], cols = [], radar = [], flow = [], stand = null;
 let measuredFlow = '', dmiFlow = false;
 let measured = new Map(), latest = '';        // Station: Stundenwerte (Schluessel = Stunde) und Satz zum letzten Wert
+let stationRows = [];
 
 async function load() {
   const place = PLACE[site.id];
@@ -80,7 +82,7 @@ async function load() {
       .catch((e) => console.warn(e));
     if (place.current) {              // Radar und Meeresmodell gibt es nur fuer Palamos
       loadRadar().then((r) => { radar = r; headline(); }).catch((e) => console.warn(e));
-      loadForecast().then((f) => { flow = f; render(); }).catch((e) => console.warn(e));
+      loadForecast().then((f) => { flow = f; render(); credit(); }).catch((e) => console.warn(e));
     }
   }
 }
@@ -89,7 +91,9 @@ async function load() {
 // Letzte Radarmessung der Stroemung, steht beim grossen Wert
 function headline() {
   const last = radar.at(-1);
-  measuredFlow = last ? `Strom gemessen ${fmt.hm.format(last.time)}: <b>${Math.round(last.speed * MPM)} m/min nach ${COMPASS[Math.round(last.dir / 22.5) % 16]}</b>` : '';
+  // ist die Messung nicht von heute, muss der Tag dabeistehen
+  const stamp = last && (dayOf(last.time / 1000) === dayOf(Date.now() / 1000) ? fmt.hm : fmt.short);
+  measuredFlow = last ? `Strom gemessen ${stamp.format(last.time)}: <b>${Math.round(last.speed * MPM)} m/min nach ${COMPASS[Math.round(last.dir / 22.5) % 16]}</b>` : '';
   if (cols.length) glance(cols[state.selected]);
 }
 
@@ -162,7 +166,7 @@ function body() {
     out += row('Welle aus', (i) => (data.wave?.[i] ? { html: arrow(data.wave[i].dir) } : none));
     if (!flow.length) return out;
     const at = (i) => flow.find((f) => Math.abs(f.time / 1000 - times[i]) <= 1800);
-    out += row('Strom m/min', (i) => { const f = at(i); return f ? { html: String(Math.round(f.speed * MPM)), bg: '#6ea8dc', cls: 'val' } : none; });
+    out += row(flow.fallback ? 'Strom grob' : 'Strom m/min', (i) => { const f = at(i); return f ? { html: String(Math.round(f.speed * MPM)), bg: '#6ea8dc', cls: 'val' } : none; });
     out += row('Strom nach', (i) => { const f = at(i); return f ? { html: arrow(f.dir, '↑') } : none; });
   }
   return out;
@@ -200,6 +204,7 @@ const headWidth = () => parseFloat(getComputedStyle(document.documentElement).ge
 
 // ---------------------------------------------------------------- Aufbau
 function render() {
+  $('briefing').dispatchEvent(new Event('neu'));   // Strom und Messwerte kommen oft spaeter
   const scroll = $('scroll'), keep = { left: scroll.scrollLeft, top: scroll.scrollTop };
   const last = times.reduce((n, _, i) => (shown().some((m) => data.models[m].speed[i] != null) ? i : n), 0);
   cols = [];
@@ -335,9 +340,9 @@ function glance(i) {
   }
   const wave = data.wave?.[i], stream = flow.find((f) => Math.abs(f.time / 1000 - time) <= 1800);
   const facts = [agree, wave && `Welle ${fixed(wave.height)} m`,
-    stream && `Strom ${Math.round(stream.speed * MPM)} m/min nach ${COMPASS[Math.round(stream.dir / 22.5) % 16]}`].filter(Boolean);
+    stream && `Strom ${Math.round(stream.speed * MPM)} m/min nach ${COMPASS[Math.round(stream.dir / 22.5) % 16]}${flow.fallback ? ' (grobes Ersatzmodell)' : ''}`].filter(Boolean);
   const warning = warningFor(time);
-  box.innerHTML = `<div class="when">${site.name} · ${fmt.short.format(time * 1000)} · ${models[m].short}</div>
+  box.innerHTML = `<button type="button" class="brief">Briefing ›</button><div class="when">${site.name} · ${fmt.short.format(time * 1000)} · ${models[m].short}</div>
     ${warning ? `<div class="alarm${warning.storm ? ' gewitter' : ''}">${warning.text}</div>` : ''}
     <div class="main"><span class="kn" style="background:${color(WIND, speed)}">${Math.round(speed)} kn</span>
       <span class="dir">${dir == null ? '' : `${arrow(dir)} ${COMPASS[Math.round(dir / 22.5) % 16]} ${Math.round(dir)}°`}</span>
@@ -416,6 +421,7 @@ async function showStation() {
   try {
     const rows = await loadStation(site.station, 168);
     const last = rows.at(-1);
+    stationRows = rows;
     latest = !last || Date.now() - last.time > 2 * 3600000 ? stationLine(site.station, rows, site.timezone)
       : `Gemessen ${fmt.hm.format(last.time)}: <b>${Math.round(last.speed)} kn ${COMPASS[Math.round(last.dir / 22.5) % 16]}</b>${last.gust === null ? '' : `, Böen ${Math.round(last.gust)}`}</span><span>${stationTrend(rows).replace('Letzte Stunde: ', '1 h: ')}`;
     measured = new Map(hourly(rows).map((r) => [r.time / 3600000, r]));
@@ -476,6 +482,9 @@ async function main() {
   };
   $('info').onclick = (e) => { if (e.target === $('info')) $('info').close(); };
 
+  const openBriefing = initBriefing($('briefing'), () => data && { site, place: PLACE[site.id], models, data, times, fmt, flow, measured, stationRows, hourOf, dayOf, at: stand.at });
+  $('glance').addEventListener('click', (e) => { if (e.target.closest('.brief')) openBriefing(); });
+
   yearNote = loadYearNote().catch((e) => { console.warn(e); return ''; });
   if (site.station) showStation();           // Messwerte kommen auch, wenn die Vorhersage ausfaellt
 
@@ -490,7 +499,7 @@ async function main() {
 // Quellenzeile unter dem Info-Knopf; die Stroemung des DMI kann spaeter eintreffen als das Wetter
 function credit() {
   if (!stand) return;
-  const current = PLACE[site.id].current ? ', Strom: <a href="https://www.icatmar.cat">ICATMAR</a>'
+  const current = PLACE[site.id].current ? `, Strom: <a href="https://www.icatmar.cat">ICATMAR</a>${flow.fallback ? ' (Messung); Prognose zurzeit ersatzweise vom groben Meeresmodell bei Open-Meteo' : ''}`
     : dmiFlow ? ', Strom: <a href="https://www.dmi.dk/friedata">Danmarks Meteorologiske Institut (DMI)</a>' : '';
   $('source').innerHTML = `Abgerufen ${fmt.hm.format(stand.at)}. Wetter: <a href="https://open-meteo.com/">Open-Meteo</a>`
     + `${current} (CC BY 4.0). Ohne Gewähr, nicht zur Navigation.`;

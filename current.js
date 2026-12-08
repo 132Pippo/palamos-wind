@@ -472,8 +472,8 @@ export async function initCurrent({ world, meta, z, site }) {
         + (age > 12 ? '<br><small><b>Messung ist älter als 12 Stunden.</b></small>' : '');
     } else if (pick.kind === 'forecast') {
       const at = `${clock.format(drive.time)} Uhr`;
-      $('cTime').textContent = `Prognose für ${at} (${dmi ? 'DMI' : 'ICATMAR'}-Modell, keine Messung)`;
-      $('radarBadge').innerHTML = `<b>Prognose</b> für <b>${at}</b>: ${out}`;
+      $('cTime').textContent = `Prognose für ${at} (${dmi ? 'DMI-Modell' : forecast.fallback ? 'grobes Ersatzmodell Open-Meteo' : 'ICATMAR-Modell'}, keine Messung)`;
+      $('radarBadge').innerHTML = `<b>${forecast.fallback ? 'Grobe Ersatzprognose' : 'Prognose'}</b> für <b>${at}</b>: ${out}`;
       $('cValue').innerHTML = `${OUT_CAP} (Prognose): <b>${out}</b>`
         + (dmi ? `<br><small>Bezugsstelle ${dmi.where}${drive.speed * MPM < 4 ? '. Sehr schwach: Die Richtung ist dann wenig aussagekräftig' : ''}.</small>` : '');
     } else {
@@ -532,7 +532,7 @@ export async function initCurrent({ world, meta, z, site }) {
     forecast = model.status === 'fulfilled' ? model.value : [];
     $('cStatus').textContent = [
       history.length || dmi ? '' : 'Der Radarserver liefert gerade keine brauchbaren Werte.',
-      forecast.length ? `Prognose bis ${clock.format(forecast.at(-1).time)} Uhr.` : `Die Prognose ist gerade nicht abrufbar${dmi ? ', der DMI-Server ist oft ausgelastet. Später „Neu laden“' : ''}.`,
+      forecast.length ? `${forecast.fallback ? 'ICATMAR liefert keine Prognose: ersatzweise grobes Modell von Open-Meteo (rund 8 km), ' : 'Prognose '}bis ${clock.format(forecast.at(-1).time)} Uhr.` : `Die Prognose ist gerade nicht abrufbar${dmi ? ', der DMI-Server ist oft ausgelastet. Später „Neu laden“' : ''}.`,
     ].join(' ');
     shown = '';
     await refreshView();

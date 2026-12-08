@@ -83,6 +83,42 @@
   @media (min-width: 900px) { :root { --w: 50px; --head: 104px; } }
   dialog#info { border: 1px solid var(--edge); border-radius: 12px; padding: 14px 16px; max-width: min(560px, 94vw); max-height: 82vh; color: var(--text); background: var(--panel); }
   dialog#info::backdrop { background: #16232e66; }
+  /* Tagesbriefing */
+  #glance { position: relative; }
+  #glance .brief { position: absolute; top: 6px; right: 10px; min-height: 34px; padding: 4px 12px; font-weight: 700; font-size: 13px; background: var(--panel); border: 1px solid var(--accent); }
+  #glance .when, #glance .alarm { margin-right: 100px; }   /* Platz fuer den Knopf */
+  dialog#briefing { border: 1px solid var(--edge); border-radius: 12px; padding: 12px 14px; width: min(520px, 96vw); max-width: 96vw; max-height: 90vh; max-height: 90dvh; color: var(--text); background: var(--panel); font-variant-numeric: tabular-nums; }
+  dialog#briefing::backdrop { background: #16232e66; }
+  dialog#briefing i { display: inline-block; font-style: normal; }
+  .bleiste { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .bleiste h2 { margin: 0; font-size: 16px; flex: 1; min-width: 0; }
+  .bleiste button { border: 1px solid var(--edge); min-height: 34px; padding: 4px 10px; }
+  .bleiste button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .bkopf { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0 6px; }
+  .bkn { font-size: 30px; font-weight: 700; color: #000; border-radius: 8px; padding: 0 10px; }
+  .bdir { font-size: 19px; font-weight: 600; }
+  .balarm { margin: 4px 0; padding: 4px 8px; border-radius: 6px; background: var(--shade); }
+  .balarm.gewitter { background: #ffd21f; color: #000; font-weight: 700; }
+  ul.bs { list-style: none; margin: 8px 0; padding: 0; }
+  ul.bs li { display: flex; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
+  ul.bs li > span { flex: none; width: 58px; color: var(--dim); }
+  table.bt { width: 100%; font-size: 13px; }
+  table.bt th { position: static; width: 56px; padding: 0; text-align: left; font-weight: 400; color: var(--dim); font-size: 12px; border: 0; background: none; }
+  table.bt td { height: 27px; border-bottom: 1px solid var(--line); }
+  table.bt td.uhr { font-weight: 700; }
+  table.bt small { display: block; font-size: 10px; line-height: 1.1; color: var(--dim); }
+  #briefing h3 span { font-weight: 400; }
+  ul.bab { list-style: none; margin: 2px 0 6px; padding: 0; }
+  ul.bab li { display: flex; gap: 8px; padding: 4px 0 4px 8px; border-top: 1px solid var(--line); border-left: 3px solid var(--accent); }
+  ul.bab li.strom { border-left-color: #2f8fd0; }
+  ul.bab li > span { flex: none; width: 74px; font-weight: 700; }
+  ul.bab em { font-style: normal; color: var(--dim); }
+  svg.bstrom { display: block; width: 100%; height: auto; }
+  svg.bstrom text { fill: var(--dim); font-size: 10px; }
+  svg.bstrom line { stroke: var(--edge); }
+  #briefing h3 { margin: 10px 0 2px; font-size: 14px; }
+  #briefing h3 + p { margin: 0; }
+  .bsonne { margin: 10px 0 4px; }
   .mbox { margin: 0 0 8px; padding: 8px 10px; background: var(--shade); border-radius: 8px; }
   .mnote { color: var(--dim); font-size: 13px; }
   #station { padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -135,6 +171,8 @@
     #glance .dir { font-size: 26px; }
     #glance .when, #glance .alarm, #glance .facts { grid-column: 2; justify-self: start; margin: 0; }
     #station { margin-left: auto; min-width: 0; padding: 8px 14px; border: 1px solid var(--edge); border-radius: 10px; }
+    #glance { padding-right: 120px; }
+    #glance .brief { top: 50%; right: 0; transform: translateY(-50%); }
     #station:has(details[open]) { flex: 1 0 100%; max-height: 40vh; }       /* aufgeklappt bekommt der Verlauf die ganze Breite */
   }
 </style>
@@ -163,6 +201,15 @@
   <p class="mnote" id="source">Modellwerte ohne Gewähr, nicht zur Navigation.</p>
   <p class="mnote" id="offline" hidden>✓ Karte und Rechnungen dieses Reviers sind für den Betrieb ohne Netz gespeichert.</p>
   <form method="dialog"><button type="submit">Schließen</button></form>
+</dialog>
+<dialog id="briefing">
+  <form method="dialog" class="bleiste">
+    <h2 id="bTitle">Briefing</h2>
+    <button type="button" data-day="0">Heute</button>
+    <button type="button" data-day="1">Morgen</button>
+    <button type="submit" aria-label="Schließen">✕</button>
+  </form>
+  <div id="bText"></div>
 </dialog>
 <script type="module" src="uebersicht.js"></script>
 </body>

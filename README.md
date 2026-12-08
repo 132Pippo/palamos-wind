@@ -13,7 +13,7 @@
 - Raå, Aarhus, Douarnenez und Torbole: Copernicus DEM GLO-30 (Angaben wie oben); Raå, Aarhus und Douarnenez zusätzlich EMODnet Bathymetry; OpenStreetMap
 - Warnemünde: Copernicus DEM GLO-30; Wassertiefe © Bundesamt für Seeschifffahrt und Hydrographie (BSH), GeoNutzV, Daten geändert; EMODnet Bathymetry; OpenStreetMap
 - Gebäude, Flüsse und Ortsnamen: © OpenStreetMap-Mitwirkende, ODbL (`data/*/buildings.json`, `data/*/places.json`, `data/*/rivers.json` sind daraus abgeleitet)
-- Strömung: ICATMAR-Küstenradar und ICATMAR-Meeresmodell (Palamós), DMI-Meeresmodell (Raå, Aarhus und Warnemünde), jeweils CC BY 4.0
+- Strömung: ICATMAR-Küstenradar und ICATMAR-Meeresmodell (Palamós), DMI-Meeresmodell (Raå, Aarhus und Warnemünde), jeweils CC BY 4.0; bei Ausfall der ICATMAR-Prognose ersatzweise das Meeresmodell von Open-Meteo
 - Wetter: Open-Meteo.com, CC BY 4.0
 - Messwerte: Torbole: Meteotrentino, Provinz Trient; Dümmer, Steinhuder Meer, Zwischenahner Meer, Sorpesee und Warnemünde: Deutscher Wetterdienst über Bright Sky; Rantzausminde und Aarhus: DMI; Raå: SMHI, jeweils CC BY 4.0
 - 3D-Darstellung: three.js, MIT-Lizenz (`vendor/LICENSE`)
