@@ -265,7 +265,11 @@
       <button type="button" id="rMove" class="primary">✥ Versetzen</button>
       <div id="rTips"></div>
       <h2>Bahn</h2>
-      <div class="seg" data-for="rBeats"><button type="button" data-v="2">TW2</button><button type="button" data-v="3">TW3</button><button type="button" data-v="4">TW4</button></div>
+      <div class="seg" data-for="rType"><button type="button" data-v="T">Dreieck</button><button type="button" data-v="UD">Up/Down</button><button type="button" data-v="O">Trapez</button></div>
+      <select id="rType" hidden><option value="T">Dreieck</option><option value="UD">Up and down</option><option value="O">Trapez</option></select>
+      <div id="rFinishRow" hidden><div class="seg" data-for="rFinish"><button type="button" data-v="W">Ziel in Luv</button><button type="button" data-v="L">Ziel in Lee</button></div></div>
+      <select id="rFinish" hidden><option value="W">Luv</option><option value="L">Lee</option></select>
+      <div class="seg" data-for="rBeats"><button type="button" data-v="2">2 Kreuzen</button><button type="button" data-v="3">3 Kreuzen</button><button type="button" data-v="4">4 Kreuzen</button></div>
       <select id="rBeats" hidden><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
       <div class="step"><span>Sollzeit</span><button type="button" data-step="rTarget" data-by="-5" aria-label="Sollzeit kürzer">−</button><input type="number" id="rTarget" min="10" max="120" step="5" inputmode="numeric"><button type="button" data-step="rTarget" data-by="5" aria-label="Sollzeit länger">+</button><span class="unit">min</span></div>
       <h2>Kursrichtung (nach Luv)</h2>

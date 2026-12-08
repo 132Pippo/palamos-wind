@@ -1,10 +1,11 @@
 // Regattabahn: Laenge aus Sollzeit und Wind, Ausrichtung am Wind, mit der Maus verschiebbar.
-// Bahn: Dreieck 45/90/45 mit Ziel in Luv (TW), Bezugspunkt = Mitte des Leetors (World Sailing RMM).
+// Bahnen nach World Sailing RMM: Dreieck 45/90/45 mit Ziel in Luv (TW), Up-and-down mit Ziel in Luv (W)
+// oder Lee (L), Trapez fuer innere (I) und aeussere Schleife (O), gleich lang. Bezugspunkt = Mitte des Leetors.
 import * as THREE from 'three';
 
 const NM = 1852;
 const OFFSET = 0.05 * NM;           // Start unter dem Leetor, Ziel ueber Tonne 1
-const R2 = Math.SQRT2;
+const REACH_FINISH = 0.15 * NM;     // Trapez: vom Tor 3 zum Ziel
 const FINISH_WIDTH = 60;
 // Kleinere Unterschiede zwischen den Seiten gelten als "gleich": das koennen die Modelle nicht aufloesen
 const SAME = { wind: 0.5, turn: 3, flow: 3 };     // kn, Grad, m/min
@@ -32,16 +33,44 @@ function speedsAt(bands, wind) {
 }
 const bandFor = (bands, wind) => (wind < 8 ? bands[0] : wind < 12 ? bands[1] : wind < 15 ? bands[2] : bands[3]);
 
-// Sollzeit = fest (Start- und Zielstueck) + Faktor * Kreuzlaenge  ->  nach der Kreuzlaenge aufloesen
-export function beatLength(band, beats, target) {
-  const triangle = R2 * band.reach;
-  let perNm = 2 * band.beat + triangle;
-  if (beats >= 3) perNm += band.beat + band.run;
-  if (beats >= 4) perNm += band.beat + triangle;
-  return (target - 2 * 0.05 * band.beat) / perNm;       // in Seemeilen
+// Punkte: S Start, 1, 2, G Leetor (Mitte), H Tor 3 des Trapezes, F Ziel. Die Zahl hinter dem Namen = Kreuzen.
+function sequence(type, n) {
+  const loop = (a, b, times) => Array(times).fill([a, b]).flat();
+  if (type === 'T') return ['S', '1', '2', 'G', ...(n >= 3 ? ['1', 'G'] : []), ...(n >= 4 ? ['1', '2', 'G'] : []), 'F'];
+  if (type === 'W') return ['S', ...loop('1', 'G', n - 1), 'F'];
+  if (type === 'L') return ['S', '1', ...loop('G', '1', n - 1), 'F'];
+  if (type === 'I') return ['S', '1', ...loop('G', '1', n - 1), '2', 'H', 'F'];
+  return ['S', '1', '2', ...loop('H', '2', n - 1), 'H', 'F'];          // O
 }
-const ORDER = { 2: 'Start – 1 – 2 – 3s – Ziel', 3: 'Start – 1 – 2 – 3s – 1 – 3s/3p – Ziel', 4: 'Start – 1 – 2 – 3s – 1 – 3s/3p – 1 – 2 – 3s – Ziel' };
-const LEGS = { 2: ['S1', '12', '23', '3F'], 3: ['S1', '12', '23', '31', '13', '3F'], 4: ['S1', '12', '23', '31', '13', '31', '12', '23', '3F'] };
+const pairs = (list) => list.slice(1).map((to, i) => [list[i], to]);
+const KIND = { S1: 'beat', G1: 'beat', GF: 'beat', H2: 'beat', '1G': 'run', '1F': 'run', '2H': 'run', 12: 'reach', '2G': 'reach', HF: 'reach' };
+// Sollaenge eines Schenkels in Seemeilen = k * Kreuzlaenge + fest
+function legSize(code, type) {
+  if (code === '12') return type === 'T' ? [Math.SQRT1_2, 0] : [2 / 3, 0];
+  if (code === '2G') return [Math.SQRT1_2, 0];
+  if (code === 'HF') return [0, REACH_FINISH / NM];
+  return [1, ['S1', 'GF', '1F'].includes(code) ? OFFSET / NM : 0];
+}
+// Sollzeit = fest (Start- und Zielstueck) + Faktor * Kreuzlaenge  ->  nach der Kreuzlaenge aufloesen
+export function beatLength(band, type, n, target) {
+  let fixed = 0, perNm = 0;
+  for (const [a, b] of pairs(sequence(type, n))) {
+    const speed = band[KIND[a + b]], [k, c] = legSize(a + b, type);
+    perNm += speed * k;
+    fixed += speed * c;
+  }
+  return (target - fixed) / perNm;                      // in Seemeilen
+}
+// Bahnfolge wie in der Segelanweisung
+function orderText(type, list) {
+  return list.map((p, i) => {
+    if (p === 'S') return 'Start';
+    if (p === 'F') return 'Ziel';
+    if (p === 'G') return type !== 'T' ? '4s/4p' : list[i - 1] === '2' ? '3s' : '3s/3p';
+    if (p === 'H') return list[i + 1] === 'F' ? '3p' : '3s/3p';
+    return p;
+  }).join(' – ');
+}
 
 export async function initCourse({ scene, camera, dom, controls, meta, z, site, getWind, getCurrent }) {
   const classes = await (await fetch('data/classes.json')).json();
@@ -94,12 +123,13 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     const source = windSource();
     if (!source) return null;
     const cls = classes[$('rClass').value], beats = +$('rBeats').value, target = +$('rTarget').value || cls.target_min;
+    const type = $('rType').value === 'UD' ? $('rFinish').value : $('rType').value;
     // Achse und Stärke aus dem Wind im Bahngebiet (zwei Durchgaenge, da die Laenge vom Wind abhaengt)
     let wind = source.at(ref.x, ref.y), length = 0, axis = 0, band = null;
     if (!wind) return null;
     for (let pass = 0; pass < 2; pass++) {
       band = bandFor(cls.bands, wind.speed);
-      length = beatLength(band, beats, target) * NM;
+      length = beatLength(band, type, beats, target) * NM;
       axis = $('rAxisAuto').checked || $('rAxis').value === '' ? wind.dir : norm(+$('rAxis').value);
       wind = average([0.1, 0.35, 0.6, 0.85].map((f) => source.at(...Object.values(move(ref, axis, f * length))))) ?? wind;
     }
@@ -107,14 +137,42 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     const left = axis - 90, boats = Math.max(2, +$('rBoats').value || 20);
     const line = Math.round(boats * cls.length_m * (+$('rLine').value || 1.25));
     const mark1 = move(ref, axis, length);
-    const mark2 = move(move(ref, axis, length / 2), left, length / 2);
-    const start = move(ref, axis + 180, OFFSET), finish = move(mark1, axis, OFFSET);
+    const trapezoid = type === 'O';        // steht fuer beide Schleifen: gleiche Tonnen, gleiche Laenge
+    // Trapez: Schenkel 1-2 ist 2/3 der Kreuz, Innenwinkel an Tonne 1 je nach Klasse (ohne Spinnaker 70 Grad)
+    const mark2 = type === 'T' ? move(move(ref, axis, length / 2), left, length / 2)
+      : trapezoid ? move(mark1, axis + 180 + (cls.trapez_angle ?? 70), 2 / 3 * length) : null;
+    const gate3 = trapezoid ? move(mark2, axis + 180, length) : null;
+    const reach = axis + 180 - (cls.trapez_angle ?? 70);                  // Zielschenkel des Trapezes
+    const start = move(ref, axis + 180, OFFSET);
+    const pin = move(start, left, line / 2), boat = move(start, left + 180, line / 2);
+    const finish = type === 'L' ? start : trapezoid ? move(gate3, reach, REACH_FINISH) : move(mark1, axis, OFFSET);
+    const across = trapezoid ? reach - 90 : left;
+    const finishA = type === 'L' ? pin : move(finish, across, FINISH_WIDTH / 2);
+    const finishB = type === 'L' ? boat : move(finish, across + 180, FINISH_WIDTH / 2);
+    const gate = (p) => [move(p, left, 4 * cls.length_m), move(p, left + 180, 4 * cls.length_m)];
+    const [gateS, gateP] = gate(ref);
+    const [gate3S, gate3P] = gate3 ? gate(gate3) : [null, null];
+    const at = { S: start, 1: mark1, 2: mark2, G: ref, H: gate3, F: finish };
+    const list = sequence(type, beats);
+    const names = { S: 'Start', 1: '1', 2: '2', G: type === 'T' ? '3' : '4', H: '3', F: 'Ziel' };
+    // gezeichnete Schenkel, jeder einmal
+    const path = [['Kreuz', start, mark1]];
+    if (mark2) path.push(['Schenkel 1–2', mark1, mark2]);
+    if (type === 'T') path.push(['Schenkel 2–3', mark2, ref]);
+    if (trapezoid) path.push(['Schenkel 2–3', mark2, gate3], ['Zielschenkel', gate3, finish]);
+    // Mitte und Groesse der ganzen Bahn, fuer Kamera und Platzsuche
+    const points = [start, mark1, pin, boat, finishA, finishB, ...(mark2 ? [mark2] : []), ...(gate3 ? [gate3] : [])];
+    const sin = Math.sin(axis * Math.PI / 180), cos = Math.cos(axis * Math.PI / 180);
+    const u = points.map((p) => (p.x - ref.x) * cos - (p.y - ref.y) * sin), v = points.map((p) => (p.x - ref.x) * sin + (p.y - ref.y) * cos);
+    const mid = (a) => (Math.min(...a) + Math.max(...a)) / 2, span = (a) => Math.max(...a) - Math.min(...a);
+    const center = move(move(ref, axis, mid(v)), axis + 90, mid(u));
+    // Kreuzen mit eigenem Spielfeld: beim Trapez auch die von Tor 3 nach Tonne 2 (aeussere Schleife)
+    const upwind = [{ name: trapezoid ? 'Kreuz zu Tonne 1' : 'Erste Kreuz', from: ref, gates: [gateS, gateP], mark: mark1 }];
+    if (trapezoid) upwind.push({ name: 'Kreuz zu Tonne 2', from: gate3, gates: [gate3S, gate3P], mark: mark2 });
     return {
-      cls, beats, target, band, length, axis, wind, source, line, mark1, mark2, ref,
-      start, finish,
-      pin: move(start, left, line / 2), boat: move(start, left + 180, line / 2),
-      finishA: move(finish, left, FINISH_WIDTH / 2), finishB: move(finish, left + 180, FINISH_WIDTH / 2),
-      gateS: move(ref, left, 4 * cls.length_m), gateP: move(ref, left + 180, 4 * cls.length_m),
+      upwind, cls, beats, target, band, length, axis, wind, source, line, mark1, mark2, gate3, ref, type, trapezoid,
+      signal: trapezoid ? `I${beats}/O${beats}` : `${type === 'T' ? 'TW' : type}${beats}`, at, list, names, path, center, size: Math.max(span(u), span(v)),
+      start, finish, pin, boat, finishA, finishB, gateS, gateP, gate3S, gate3P,
     };
   }
 
@@ -154,12 +212,12 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     }
     return null;
   }
-  function playingField(c, options) {
-    const gates = [c.gateS, c.gateP];                    // gateS liegt links (Blick nach Luv), gateP rechts
-    const left = meet(track(c, gates[0], -1, 1, options), track(c, c.mark1, 1, -1, options));
-    const right = meet(track(c, gates[1], 1, 1, options), track(c, c.mark1, -1, -1, options));
+  function playingField(c, beat, options) {
+    const { gates, mark } = beat;                        // erstes Tor liegt links (Blick nach Luv), zweites rechts
+    const left = meet(track(c, gates[0], -1, 1, options), track(c, mark, 1, -1, options));
+    const right = meet(track(c, gates[1], 1, 1, options), track(c, mark, -1, -1, options));
     if (!left || !right) return null;
-    const offset = (p) => (p.x - c.ref.x) * Math.cos(c.axis * Math.PI / 180) - (p.y - c.ref.y) * Math.sin(c.axis * Math.PI / 180);
+    const offset = (p) => (p.x - beat.from.x) * Math.cos(c.axis * Math.PI / 180) - (p.y - beat.from.y) * Math.sin(c.axis * Math.PI / 180);
     const dry = (side) => [...side.lower, ...side.upper].some((p) => !isWater(p.x, p.y));
     return {
       left, right,
@@ -168,12 +226,84 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     };
   }
 
+  // Befahrbarer Teil des Spielfelds: Wasser zwischen den Leylines, das von der Bahnachse aus erreichbar ist.
+  // Auf schmalen Seen begrenzt das Ufer statt der Leyline. Raster in Bahnkoordinaten (u quer, v nach Luv).
+  function sailable(c, { from }, field) {
+    const { left, right } = field;
+    const outline = [...left.lower, ...[...left.upper].reverse(), ...right.upper, ...[...right.lower].reverse()];
+    const sin = Math.sin(c.axis * Math.PI / 180), cos = Math.cos(c.axis * Math.PI / 180);
+    const turned = outline.map((p) => ({ u: (p.x - from.x) * cos - (p.y - from.y) * sin, v: (p.x - from.x) * sin + (p.y - from.y) * cos }));
+    const world = (u, v) => ({ x: from.x + u * cos + v * sin, y: from.y - u * sin + v * cos });
+    const step = Math.max(5, c.length / 160);
+    const min = (k) => Math.min(...turned.map((p) => p[k])), max = (k) => Math.max(...turned.map((p) => p[k]));
+    const i0 = Math.floor(min('u') / step), j0 = Math.floor(min('v') / step);
+    const cols = Math.ceil(max('u') / step) - i0 + 1, rows = Math.ceil(max('v') / step) - j0 + 1;
+    const cell = new Uint8Array(cols * rows);          // 0 ausserhalb, 1 Wasser, 2 Land, 3 erreichbares Wasser
+    for (let j = 0; j < rows; j++) {
+      const v = (j + j0) * step, cuts = [];
+      turned.forEach((a, k) => {
+        const b = turned[(k + 1) % turned.length];
+        if ((a.v > v) !== (b.v > v)) cuts.push(a.u + (v - a.v) / (b.v - a.v) * (b.u - a.u));
+      });
+      cuts.sort((a, b) => a - b);
+      for (let k = 1; k < cuts.length; k += 2) {
+        for (let i = Math.ceil(cuts[k - 1] / step); i <= Math.floor(cuts[k] / step); i++) {
+          const p = world(i * step, v);
+          cell[j * cols + i - i0] = isWater(p.x, p.y) ? 1 : 2;
+        }
+      }
+    }
+    const open = [];
+    for (let j = 0; j < rows; j++) open.push(j * cols - i0);                  // Zellen auf der Bahnachse
+    while (open.length) {
+      const k = open.pop();
+      if (cell[k] !== 1) continue;
+      cell[k] = 3;
+      if (k % cols > 0) open.push(k - 1);
+      if (k % cols < cols - 1) open.push(k + 1);
+      open.push(k - cols, k + cols);
+    }
+    // Schmalste Stelle bis zum Ufer, je Seite, im mittleren Teil der Kreuz
+    const bank = { left: null, right: null };
+    for (let j = 0; j < rows; j++) {
+      const v = (j + j0) * step;
+      if (v < 0.15 * c.length || v > 0.85 * c.length || cell[j * cols - i0] !== 3) continue;
+      for (const [name, sign] of [['left', -1], ['right', 1]]) {
+        let i = 0;
+        while (cell[j * cols - i0 + sign * (i + 1)] === 3) i++;
+        if (cell[j * cols - i0 + sign * (i + 1)] === 2) bank[name] = Math.min(bank[name] ?? Infinity, (i + 0.5) * step);
+      }
+    }
+    const near = (p) => {
+      const i = Math.round(((p.x - from.x) * cos - (p.y - from.y) * sin) / step) - i0;
+      const j = Math.round(((p.x - from.x) * sin + (p.y - from.y) * cos) / step) - j0;
+      return [-1, 0, 1].some((a) => [-1, 0, 1].some((b) => cell[(j + b) * cols + i + a] === 3));
+    };
+    const corners = [];                                  // je zusammenhaengender Zeilenabschnitt ein Rechteck
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        if (cell[j * cols + i] !== 3) continue;
+        let end = i;
+        while (end + 1 < cols && cell[j * cols + end + 1] === 3) end++;
+        const u0 = (i + i0 - 0.5) * step, u1 = (end + i0 + 0.5) * step, v0 = (j + j0 - 0.5) * step, v1 = v0 + step;
+        for (const [u, v] of [[u0, v0], [u1, v0], [u1, v1], [u0, v0], [u1, v1], [u0, v1]]) {
+          const p = world(u, v);
+          corners.push(p.x, p.y, 0);
+        }
+        i = end;
+      }
+    }
+    return { bank, near, corners };
+  }
+
   // ---------------------------------------------------------------- Zeichnen
   const group = new THREE.Group();
   group.visible = false;
   scene.add(group);
   const flat = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity, side: THREE.DoubleSide });
   const yellow = flat('#ffd60a'), area = flat('#ffd60a', 0.13);
+  // je Kreuz eine Farbe: Linien und Flaeche
+  const FIELDS = [[yellow, area], [flat('#ff8fd8'), flat('#ff8fd8', 0.16)]];
   const dark = flat('#101820', 0.9), white = flat('#ffffff'), orange = flat('#ff9f1c'), red = flat('#e63946'), green = flat('#2a9d8f');
   function ribbon(a, b, width, material, order) {
     const len = Math.hypot(b.x - a.x, b.y - a.y);
@@ -183,16 +313,21 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     mesh.renderOrder = order;
     group.add(mesh);
   }
-  function drawField(field) {
+  function drawField(field, [stroke, surface]) {
     if (!field) return;
-    const { left, right } = field;
-    const outline = [...left.lower, ...[...left.upper].reverse(), ...right.upper, ...[...right.lower].reverse()];
-    const fill = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(outline.map((p) => new THREE.Vector2(p.x, p.y)))), area);
+    const { left, right, water } = field;
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute('position', new THREE.Float32BufferAttribute(water.corners, 3));
+    const fill = new THREE.Mesh(shape, surface);
     fill.position.z = 23;
     fill.renderOrder = 15;
     group.add(fill);
     for (const line of [left.lower, left.upper, right.lower, right.upper]) {
-      for (let i = 1; i < line.length; i++) { ribbon(line[i - 1], line[i], 16, dark, 16); ribbon(line[i - 1], line[i], 8, yellow, 17); }
+      for (let i = 1; i < line.length; i++) {
+        if (!water.near({ x: (line[i - 1].x + line[i].x) / 2, y: (line[i - 1].y + line[i].y) / 2 })) continue;
+        ribbon(line[i - 1], line[i], 16, dark, 16);
+        ribbon(line[i - 1], line[i], 8, stroke, 17);
+      }
     }
   }
   // side: Himmelsrichtung, in die das Schild vom Punkt weggerueckt wird
@@ -230,18 +365,22 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     }
     if (!course) return;
     const c = course;
-    c.field = playingField(c);                  // auch fuer die Segelhinweise gebraucht
-    if ($('rLay').checked) drawField(c.field);
-    const path = [[c.start, c.mark1], [c.mark1, c.mark2], [c.mark2, c.ref]];
-    for (const [a, b] of path) { ribbon(a, b, 22, dark, 18); ribbon(a, b, 10, white, 19); }
+    c.fields = c.upwind.map((beat) => playingField(c, beat));        // auch fuer die Segelhinweise gebraucht
+    c.fields.forEach((field, i) => {
+      if (!field) return;
+      field.water = sailable(c, c.upwind[i], field);
+      if ($('rLay').checked) drawField(field, FIELDS[i]);
+    });
+    for (const [, a, b] of c.path) { ribbon(a, b, 22, dark, 18); ribbon(a, b, 10, white, 19); }
     ribbon(c.pin, c.boat, 22, dark, 18); ribbon(c.pin, c.boat, 10, green, 19);
-    ribbon(c.finishA, c.finishB, 22, dark, 18); ribbon(c.finishA, c.finishB, 10, red, 19);
+    if (c.type !== 'L') { ribbon(c.finishA, c.finishB, 22, dark, 18); ribbon(c.finishA, c.finishB, 10, red, 19); }
     const left = c.axis - 90, right = c.axis + 90;
     dot(c.mark1, orange, 28, '1', right);
-    dot(c.mark2, orange, 28, '2', left);
-    dot(c.gateS, orange, 18, '3s/3p', c.axis - 60); dot(c.gateP, orange, 18);
-    dot(c.pin, green, 18, 'Pin', left); dot(c.boat, green, 18, 'Startschiff', right);
-    dot(c.finish, red, 16, 'Ziel', c.axis);
+    if (c.mark2) dot(c.mark2, orange, 28, '2', left);
+    dot(c.gateS, orange, 18, c.type === 'T' ? '3s/3p' : '4s/4p', c.axis - 60); dot(c.gateP, orange, 18);
+    if (c.gate3) { dot(c.gate3S, orange, 18, '3s/3p', c.axis - 120); dot(c.gate3P, orange, 18); }
+    dot(c.pin, green, 18, c.type === 'L' ? 'Pin / Ziel' : 'Pin', left); dot(c.boat, green, 18, 'Startschiff', right);
+    if (c.type !== 'L') dot(c.finish, red, 16, 'Ziel', c.trapezoid ? right : c.axis);
     dot(c.ref, white, 22);
   }
 
@@ -266,11 +405,11 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
 
   // Zeitunterschied zerlegen: jede Ursache einzeln rechnen, die anderen gleich halten.
   // Sekunden: + = Vorteil rechts. Ursachen unter den Grenzen in SAME zaehlen nicht.
-  function reasons(c) {
-    const left = routeFacts(c, c.field.left, 'left'), right = routeFacts(c, c.field.right, 'right');
+  function reasons(c, beat, field) {
+    const left = routeFacts(c, field.left, 'left'), right = routeFacts(c, field.right, 'right');
     if (!left || !right) return [];
     const only = (windAt, flowing) => {
-      const f = playingField(c, { windAt, flowing });
+      const f = playingField(c, beat, { windAt, flowing });
       return f ? (f.left.minutes - f.right.minutes) * 60 : 0;
     };
     const local = (x, y) => c.source.at(x, y) ?? c.wind;
@@ -303,15 +442,17 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
         : `Er hält dich mit ${num(-push, 0)} m/min zurück: <b>näher heran</b> als gewohnt.`]);
     }
 
-    // Erste Kreuz: Zeit ueber die linke gegen die rechte Ecke (Winddruck, Dreher und Strom zusammen)
-    const f = c.field;
+    // Je Kreuz: Zeit ueber die linke gegen die rechte Ecke (Winddruck, Dreher und Strom zusammen)
+    c.upwind.forEach((beat, index) => {
+    const f = c.fields[index], title = beat.name;
     if (!f) {
-      out.push(['Erste Kreuz', 'Nicht zu beurteilen, die Leylines laufen nicht zusammen.']);
+      out.push([title, 'Nicht zu beurteilen, die Leylines laufen nicht zusammen.']);
     } else if (f.land.left || f.land.right) {
       const free = f.land.left && f.land.right ? null : f.land.left ? 'right' : 'left';
-      out.push(['Erste Kreuz', free ? `Die ${free === 'left' ? 'rechte' : 'linke'} Seite endet an Land: Platz ist <b>${side(free)}</b>.` : 'Beide Seiten reichen an Land.']);
+      out.push([title, free ? `Die ${free === 'left' ? 'rechte' : 'linke'} Seite endet an Land: Platz ist <b>${side(free)}</b>.`
+        : 'Das Ufer begrenzt beide Seiten: gewendet wird am Ufer, nicht auf der Leyline. Welche Seite schneller ist, wird dann nicht berechnet.']);
     } else {
-      const rows = reasons(c);
+      const rows = reasons(c, beat, f);
       const total = rows.reduce((sum, r) => sum + (r.counts ? r.seconds : 0), 0);   // + = rechts
       const limit = Math.max(15, 0.02 * 60 * Math.min(f.left.minutes, f.right.minutes));
       const name = total > 0 ? 'Rechts' : 'Links';
@@ -319,10 +460,10 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
         ? 'Kein klarer Vorteil für eine Seite. Nach Drehern und Böen auf dem Wasser segeln.'
         : `<b>${name}</b> ist rund ${num(Math.round(Math.abs(total) / 5) * 5, 0)} s schneller.`;
       const list = rows.map((r) => `<li>${r.title}: ${r.counts ? `<b>${num(Math.abs(r.seconds), 0)} s für ${r.seconds > 0 ? 'rechts' : 'links'}</b>` : 'praktisch gleich'}<br><small>${r.text}</small></li>`);
-      out.push(['Erste Kreuz', `${verdict}<ul>${list.join('')}</ul>`]);
+      out.push([title, `${verdict}<ul>${list.join('')}</ul>`]);
     }
 
-    // Anlieger auf Tonne 1: Wohin versetzt der Strom das Boot auf diesem letzten Schlag?
+    // Anlieger auf die Luvtonne: Wohin versetzt der Strom das Boot auf diesem letzten Schlag?
     // side -1 = Steuerbordbug (rechte Leyline), +1 = Backbordbug (linke Leyline)
     const current = getCurrent();
     if (f && current) {
@@ -333,11 +474,12 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
         const drift = flows.reduce((sum, v) => sum + v.speed * Math.cos(v.dir * Math.PI / 180 - lee), 0) / flows.length;
         const metresOff = drift * (line.at(-2)?.t ?? 0);                              // + nach Lee, - nach Luv
         if (Math.abs(metresOff) < 30) continue;
-        out.push([`Anlieger von ${side(name)}`, metresOff > 0
+        out.push([`Anlieger von ${side(name)}${index ? ' auf Tonne 2' : ''}`, metresOff > 0
           ? `Der Strom versetzt dich rund ${metres(metresOff)} nach Lee: <b>später wenden</b>, sonst erreichst du die Tonne nicht.`
           : `Der Strom versetzt dich rund ${metres(-metresOff)} nach Luv: <b>früher wenden</b>, sonst überstehst du.`]);
       }
     }
+    });
     return `<h2>Segelhinweise</h2>${out.map(([title, text]) => `<div class="tip"><b>${title}</b><br>${text}</div>`).join('')}`
       + '<small>Aus Modellen gerechnet und ungeprüft, der Blick aufs Wasser geht vor. Tippe in die Bahn für Wind und Strom an einer Stelle.</small>';
   }
@@ -350,8 +492,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   // Angetippter Punkt in der Naehe der Bahn: Wind, Strom und welcher Bug dort mehr Hoehe macht
   function describe(p) {
     if (!active || !course) return null;
-    const c = course, mid = move(c.ref, c.axis, c.length / 2);
-    if (Math.hypot(p.x - mid.x, p.y - mid.y) > 0.8 * c.length || !isWater(p.x, p.y)) return null;
+    const c = course;
+    if (Math.hypot(p.x - c.center.x, p.y - c.center.y) > 0.7 * c.size || !isWater(p.x, p.y)) return null;
     const wind = c.source.at(p.x, p.y);
     if (!wind) return null;
     const flow = getCurrent()?.at(p.x, p.y);
@@ -361,12 +503,12 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       + (flow ? flow.speed * Math.cos((flow.dir - c.wind.dir) * Math.PI / 180) : 0);
     const starboard = climb(-1), port = climb(1), more = Math.abs(starboard - port);
     const turn = diff(wind.dir, c.wind.dir);
-    const outline = c.field && [...c.field.left.lower, ...[...c.field.left.upper].reverse(), ...c.field.right.upper, ...[...c.field.right.lower].reverse()];
+    const outlines = c.fields.filter(Boolean).map((f) => [...f.left.lower, ...[...f.left.upper].reverse(), ...f.right.upper, ...[...f.right.lower].reverse()]);
     return `<b>${num(wind.speed)} kn aus ${deg(wind.dir)}</b><br>`
       + (Math.abs(turn) < 2 ? 'wie im Mittel der Bahn' : `${num(Math.abs(turn), 0)}° ${turn > 0 ? 'rechts' : 'links'} vom Mittel der Bahn`)
       + (flow ? `<br>Strom ${num(flow.speed, 0)} m/min nach ${COMPASS[Math.round(flow.dir / 22.5) % 16]}` : '')
       + `<br>${more < 4 ? 'Beide Bugs machen gleich viel Höhe.' : `<b>${starboard > port ? 'Steuerbordbug' : 'Backbordbug'}</b> macht mehr Höhe (+${num(more, 0)} m/min).`}`
-      + (outline && !inside(p, outline) ? '<br>Außerhalb der Leylines.' : '');
+      + (outlines.length && !outlines.some((o) => inside(p, o)) ? '<br>Außerhalb der Leylines.' : '');
   }
 
   // ---------------------------------------------------------------- Auswertung
@@ -387,10 +529,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
 
   function legs() {
     const c = course;
-    const at = { S: c.start, 1: c.mark1, 2: c.mark2, 3: c.ref, F: c.finish };
-    return LEGS[c.beats].map((code) => {
-      const [from, to] = code, a = at[from], b = at[to];
-      const type = to === '1' || to === 'F' ? 'beat' : code === '13' ? 'run' : 'reach';
+    return pairs(c.list).map(([from, to]) => {
+      const code = from + to, a = c.at[from], b = c.at[to], type = KIND[code];
       const dist = Math.hypot(b.x - a.x, b.y - a.y), dir = bearing(a, b);
       const points = samples(a, b);
       const wind = average(points.map((p) => c.source.at(p.x, p.y))) ?? c.wind;
@@ -405,10 +545,10 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   }
 
   // Vergleich der linken und rechten Seite der Kreuz (Blick nach Luv)
-  function sides() {
+  function sides({ from }) {
     const c = course;
     const side = (sign) => {
-      const points = [0.25, 0.5, 0.75].flatMap((f) => [0.15, 0.3].map((o) => move(move(c.ref, c.axis, f * c.length), c.axis + sign * 90, o * c.length)));
+      const points = [0.25, 0.5, 0.75].flatMap((f) => [0.15, 0.3].map((o) => move(move(from, c.axis, f * c.length), c.axis + sign * 90, o * c.length)));
       const wet = points.filter((p) => isWater(p.x, p.y));
       const wind = average(wet.map((p) => c.source.at(p.x, p.y)));
       return wind && { wind, flow: currentAlong(wet, c.axis), land: 1 - wet.length / points.length };
@@ -418,7 +558,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
 
   function warnings() {
     const c = course, out = [];
-    const named = [['Tonne 1', c.mark1], ['Tonne 2', c.mark2], ['Leetor', c.ref], ['Pin', c.pin], ['Startschiff', c.boat], ['Ziel', c.finish]];
+    const named = [['Tonne 1', c.mark1], ...(c.mark2 ? [['Tonne 2', c.mark2]] : []), ['Leetor', c.ref],
+      ...(c.gate3 ? [['Tor 3', c.gate3]] : []), ['Pin', c.pin], ['Startschiff', c.boat], ...(c.type !== 'L' ? [['Ziel', c.finish]] : [])];
     for (const [name, p] of named) {
       const d = depthAt(p.x, p.y);
       if (d === null) out.push(`${name} liegt außerhalb des Revierausschnitts.`);
@@ -426,7 +567,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       else if (meta.hasDepth && d < 3) out.push(`${name}: nur ${num(d)} m Wasser.`);
       else if ([0, 45, 90, 135, 180, 225, 270, 315].some((a) => { const q = move(p, a, 60); return !isWater(q.x, q.y); })) out.push(`${name} liegt weniger als 60 m vom Ufer oder einer Mole.`);
     }
-    for (const [name, a, b] of [['Kreuz', c.ref, c.mark1], ['Schenkel 1–2', c.mark1, c.mark2], ['Schenkel 2–3', c.mark2, c.ref], ['Startlinie', c.pin, c.boat]]) {
+    for (const [name, a, b] of [...c.path, ['Startlinie', c.pin, c.boat]]) {
       if (samples(a, b, 30).some((p) => !isWater(p.x, p.y))) out.push(`<b>${name} führt über Land.</b>`);
     }
     return out;
@@ -461,13 +602,13 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     // ---- Kurzfassung: das Wichtigste auf einen Blick
     const ok = total >= low && total <= high;
     const w = warnings();
-    if (c.field) {
-      const ashore = ['left', 'right'].filter((k) => c.field.land[k]).map((k) => (k === 'left' ? 'links' : 'rechts'));
-      if (ashore.length) w.push(`Spielfeld reicht ${ashore.join(' und ')} an Land.`);
-    }
+    c.fields.forEach((field, i) => {
+      const ashore = ['left', 'right'].filter((k) => field?.land[k]).map((k) => (k === 'left' ? 'links' : 'rechts'));
+      if (ashore.length) w.push(`Ufer begrenzt das Spielfeld ${ashore.join(' und ')}${c.upwind.length > 1 ? ` (${c.upwind[i].name})` : ''}.`);
+    });
     if (c.wind.speed < 5) w.push('Unter 5 kn: außerhalb der Tabelle, Zeiten nicht verlässlich.');
     if (Math.abs(skew) >= TACK) w.push('<b>Keine Kreuz mehr:</b> Tonne 1 lässt sich in einem Schlag anliegen.');
-    $('rShort').innerHTML = `<div><span class="big">${metres(c.length)}</span> Kreuz</div>`
+    $('rShort').innerHTML = `<div><span class="big">${metres(c.length)}</span> Kreuz · ${c.signal}</div>`
       + `<div class="facts">${w.length ? `<span class="bad">⚠ ${w.length}</span>` : ''}<span class="${ok ? '' : 'bad'}">Zeit <b>${num(total, 0)}</b> / ${c.target} min ${ok ? '✔' : '✖'}</span>`
       + `<span>Start: <b>${Math.abs(bias) < 2 ? 'ausgeglichen' : `${favoured} +${num(Math.abs(bias), 0)}°`}</b></span>`
       + `<span>Kurs ${deg(c.axis)}: <b>${lies}</b></span>`
@@ -484,8 +625,15 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       + (hasFlow ? ` · durch Strömung ${signed(total - still, 1)} min` : '') + '</p>');
     out.push(`<p><b>Startlinie</b> ${c.line} m (Faustregel): ${Math.abs(bias) < 2 ? 'etwa ausgeglichen' : `<b>${favoured}</b> bevorzugt, ca. ${Math.round(c.line * Math.sin(Math.abs(bias) * Math.PI / 180))} m`}</p>`);
 
-    // Seiten der Kreuz
-    const { left, right } = sides();
+    if (c.trapezoid) {
+      const apart = 2 / 3 * c.length * Math.sin((c.cls.trapez_angle ?? 70) * Math.PI / 180);
+      out.push(`<p><b>Abstand innen – außen</b>: ${metres(apart)} zwischen den beiden Kreuz-Achsen (4–1 und 3–2).</p>`);
+    }
+
+    // Seiten und Spielfeld, je Kreuz
+    c.upwind.forEach((beat, index) => {
+    const { left, right } = sides(beat), field = c.fields[index];
+    const which = c.upwind.length > 1 ? ` – ${beat.name}` : '';
     if (left && right) {
       const pressure = (right.wind.speed / left.wind.speed - 1) * 100;
       const cell = (s) => `<td>${num(s.wind.speed)} kn</td><td>${signed(diff(s.wind.dir, c.axis))}°</td>${hasFlow ? `<td>${s.flow ? signed(s.flow.along) : '–'}</td>` : ''}`;
@@ -494,34 +642,41 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       if (left.flow && right.flow && Math.abs(right.flow.along - left.flow.along) >= 3) notes.push(`günstigerer Strom ${right.flow.along > left.flow.along ? 'rechts' : 'links'}`);
       const shift = diff(right.wind.dir, left.wind.dir);
       if (Math.abs(shift) >= 4) notes.push(`rechts dreht der Wind ${num(Math.abs(shift), 0)}° ${shift > 0 ? 'weiter nach rechts' : 'weiter nach links'} als links`);
-      out.push('<p><b>Kreuz: linke und rechte Seite</b> (Blick nach Luv)</p><table><tr><th></th><th>Wind</th><th>Dreher</th>'
+      out.push(`<p><b>Kreuz: linke und rechte Seite</b>${which} (Blick nach Luv)</p>` + '<table><tr><th></th><th>Wind</th><th>Dreher</th>'
         + `${hasFlow ? '<th>Strom m/min</th>' : ''}</tr><tr><td>links</td>${cell(left)}</tr><tr><td>rechts</td>${cell(right)}</tr></table>`
         + `<p>${notes.length ? notes.join('; ') : 'Kein nennenswerter Unterschied.'}</p>`);
     }
 
     // Spielfeld zwischen den Leylines
-    if (c.field) {
-      const { width } = c.field, more = width.right - width.left;
-      out.push(`<p><b>Spielfeld</b> (gelb, zwischen den Leylines)<br>links ${metres(width.left)}, rechts ${metres(width.right)} neben der Bahnachse`
-        + `<br>${Math.abs(more) < 0.08 * (width.left + width.right) / 2 ? 'etwa symmetrisch' : `${more > 0 ? 'rechts' : 'links'} ist mehr Platz (${metres(Math.abs(more))})`}</p>`);
-      out.push(`<p><small>Wendewinkel ${2 * TACK}°, Wind${hasFlow ? ' und Strom' : ''} an jeder Stelle der Linie. Ohne Abdeckung durch andere Boote und ohne pendelnden Wind.</small></p>`);
+    if (field) {
+      const { width, water } = field;
+      const room = (k) => Math.min(width[k], water.bank[k] ?? Infinity);
+      const text = (k) => (room(k) < width[k] ? `${room(k) < 20 ? 'Ufer reicht bis an die Bahnachse' : `${metres(room(k))} bis zum Ufer`} (Leyline läge bei ${metres(width[k])})` : metres(width[k]));
+      const more = room('right') - room('left');
+      out.push(`<p><b>Spielfeld</b>${which} (${index ? 'rosa' : 'gelb'}: Wasser zwischen den Leylines)<br>links ${text('left')}<br>rechts ${text('right')}<br><small>Abstand zur Bahnachse, beim Ufer an der engsten Stelle.</small>`
+        + `<br>${Math.abs(more) < 0.08 * (room('left') + room('right')) / 2 ? 'etwa symmetrisch' : `${more > 0 ? 'rechts' : 'links'} ist mehr Platz (${metres(Math.abs(more))})`}</p>`);
+      if (!index) out.push(`<p><small>Wendewinkel ${2 * TACK}°, Wind${hasFlow ? ' und Strom' : ''} an jeder Stelle der Linie. Ohne Abdeckung durch andere Boote und ohne pendelnden Wind.</small></p>`);
     } else {
       out.push('<p class="warn">Leylines nicht darstellbar: Wind oder Strom lassen die Linien nicht zusammenlaufen.</p>');
     }
+    });
 
     // Schenkel
-    const names = { S1: 'Start–1', 12: '1–2', 23: '2–3', 31: '3–1', 13: '1–3', '3F': '3–Ziel' };
     const types = { beat: 'Kreuz', run: 'Vorwind', reach: 'Raum' };
     const unique = [...new Map(list.map((l) => [l.code, l])).values()];
     out.push('<p><b>Schenkel</b></p><table><tr><th>Schenkel</th><th>Kurs</th><th>Länge</th><th>Wind</th>'
       + `${hasFlow ? '<th title="plus = schiebt, minus = bremst">Strom</th>' : ''}</tr>`
-      + unique.map((l) => `<tr><td>${names[l.code]}<br><small>${types[l.type]}</small></td><td>${deg(l.dir)}</td><td>${metres(l.dist)}</td><td>${num(l.wind.speed)}</td>${hasFlow ? `<td>${l.flow ? signed(l.flow.along) : '–'}</td>` : ''}</tr>`).join('') + '</table>');
+      + unique.map((l) => `<tr><td>${c.names[l.from]}–${c.names[l.to]}<br><small>${types[l.type]}</small></td><td>${deg(l.dir)}</td><td>${metres(l.dist)}</td><td>${num(l.wind.speed)}</td>${hasFlow ? `<td>${l.flow ? signed(l.flow.along) : '–'}</td>` : ''}</tr>`).join('') + '</table>');
     if (hasFlow) out.push('<p><small>Strom in m/min entlang des Schenkels: + schiebt, − bremst (auf der Kreuz gegenüber Luv).</small></p>');
 
-    const marks = [['1', c.mark1], ['2', c.mark2], ['3s', c.gateS], ['3p', c.gateP], ['Pin', c.pin], ['Startschiff', c.boat], ['Ziel', c.finish]];
+    const marks = [['1', c.mark1], ...(c.mark2 ? [['2', c.mark2]] : []), ...(c.gate3 ? [['3s', c.gate3S], ['3p', c.gate3P]] : []),
+      [c.type === 'T' ? '3s' : '4s', c.gateS], [c.type === 'T' ? '3p' : '4p', c.gateP], ['Pin', c.pin], ['Startschiff', c.boat],
+      ...(c.type !== 'L' ? [['Ziel A', c.finishA], ['Ziel B', c.finishB]] : [])];
     const gpsOpen = $('rResult').querySelector('details')?.open;
     out.push(`<details${gpsOpen ? ' open' : ''}><summary>Positionen zum Auslegen (GPS)</summary><table>${marks.map(([name, p]) => { const [lon, lat] = lonLat(p.x, p.y); return `<tr><td>${name}</td><td>${lat.toFixed(5)}° N</td><td>${lon.toFixed(5)}° O</td></tr>`; }).join('')}</table></details>`);
-    out.push(`<p><small>${ORDER[c.beats]}. Bahnlänge aus der Sollzeitentabelle. ${hasFlow ? 'Wind und Strömung kommen' : 'Der Wind kommt'} aus Modellen und ${hasFlow ? 'sind' : 'ist'} ungeprüft.</small></p>`);
+    const orders = c.trapezoid ? ['I', 'O'].map((t) => `<b>${t}${c.beats}:</b> ${orderText(t, sequence(t, c.beats))}`).join('.<br>') + `.<br>Trapez ${c.cls.trapez_angle ?? 70}°.`
+      : `<b>${c.signal}:</b> ${orderText(c.type, c.list)}.${c.type === 'L' ? ' Ziel ist die Startlinie.' : ''}`;
+    out.push(`<p><small>${orders} Bahnlänge aus der Sollzeitentabelle. ${hasFlow ? 'Wind und Strömung kommen' : 'Der Wind kommt'} aus Modellen und ${hasFlow ? 'sind' : 'ist'} ungeprüft.</small></p>`);
     $('rResult').innerHTML = out.join('');
   }
 
@@ -529,9 +684,9 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   function place() {
     const c = layout();
     if (!c) return false;
-    const shape = [[c.start, c.mark1], [c.mark1, c.mark2], [c.mark2, c.ref], [c.pin, c.boat], [c.mark1, c.finish]]
+    const shape = [...c.path.map(([, a, b]) => [a, b]), [c.pin, c.boat], ...(c.type === 'W' ? [[c.mark1, c.finish]] : [])]
       .flatMap(([a, b]) => samples(a, b, 8)).map((p) => ({ x: p.x - ref.x, y: p.y - ref.y }));
-    const middle = { x: (c.mark1.x - ref.x) / 2, y: (c.mark1.y - ref.y) / 2 };
+    const middle = { x: c.center.x - ref.x, y: c.center.y - ref.y };
     let best = null;
     for (let y = -sizeY / 2; y <= sizeY / 2; y += 200) {
       for (let x = -sizeX / 2; x <= sizeX / 2; x += 200) {
@@ -550,11 +705,11 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
 
   // Draufsicht auf die Bahn, passend zum sichtbaren Teil der Karte (siehe fitView in app.js)
   function show() {
-    const mid = move(course.ref, course.axis, course.length / 2);
+    const mid = course.center;
     const view = camera.view?.enabled ? camera.view : { offsetX: 0, offsetY: 0 };
     const free = Math.max(200, Math.min(innerWidth + 2 * view.offsetX, innerHeight - 2 * view.offsetY));
     const perUnit = 2 * Math.tan(camera.fov * Math.PI / 360);          // sichtbare Hoehe je Abstand
-    const d = (innerWidth <= 700 ? 1.6 : 1.35) * (course.length + 2 * OFFSET) * innerHeight / (perUnit * free);
+    const d = (innerWidth <= 700 ? 1.6 : 1.35) * (course.size + OFFSET) * innerHeight / (perUnit * free);
     controls.target.set(mid.x, mid.y, 0);
     camera.position.set(mid.x, mid.y - 1, d);
     controls.update();
@@ -594,8 +749,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   // Greifbar sind Tonnen und Boote, etwas knapper auch die Bahn- und Startlinien
   const touched = (e) => {
     const c = course, touch = e.pointerType === 'touch';
-    const marks = [c.ref, c.mark1, c.mark2, c.start, c.finish, c.pin, c.boat];
-    const lines = [[c.start, c.mark1], [c.mark1, c.mark2], [c.mark2, c.ref], [c.pin, c.boat], [c.finishA, c.finishB]];
+    const marks = [c.ref, c.mark1, c.mark2, c.gate3, c.start, c.finish, c.pin, c.boat].filter(Boolean);
+    const lines = [...c.path.map(([, a, b]) => [a, b]), [c.pin, c.boat], [c.finishA, c.finishB]];
     return marks.some((p) => gap(e.clientX, e.clientY, p, p) < (touch ? 34 : 18))
       || lines.some(([a, b]) => gap(e.clientX, e.clientY, a, b) < (touch ? 18 : 10));
   };
@@ -656,8 +811,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   }
   controls.addEventListener('change', () => {
     if (!moving || !course) return;
-    const mid = move(ref, course.axis, course.length / 2);
-    const next = { x: controls.target.x - (mid.x - ref.x), y: controls.target.y - (mid.y - ref.y) };
+    const next = { x: controls.target.x - (course.center.x - course.ref.x), y: controls.target.y - (course.center.y - course.ref.y) };
     if (Math.hypot(next.x - ref.x, next.y - ref.y) < 0.5) return;
     ref = next;
     shift();
@@ -690,10 +844,11 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   }
   $('rClass').innerHTML = Object.entries(classes).map(([id, c]) => `<option value="${id}">${c.name}</option>`).join('');
   $('rTarget').value = classes[$('rClass').value].target_min;
-  for (const id of ['rClass', 'rBeats', 'rTarget', 'rBoats', 'rLine', 'rAxisAuto', 'rAxis', 'rLay']) {
+  for (const id of ['rClass', 'rType', 'rFinish', 'rBeats', 'rTarget', 'rBoats', 'rLine', 'rAxisAuto', 'rAxis', 'rLay']) {
     $(id).addEventListener('change', () => {
       if (id === 'rAxis') $('rAxisAuto').checked = false;      // von Hand gedreht: Bahn bleibt so liegen
       syncButtons();
+      $('rFinishRow').hidden = $('rType').value !== 'UD';
       update();
     });
   }

@@ -1,10 +1,11 @@
 {
   "europe": {
-    "name": "Europe",
-    "length_m": 3.35,
+    "name": "Europe / OK-Jolle",
+    "length_m": 4.0,
+    "trapez_angle": 70,
     "target_min": 45,
     "tolerance": 0.05,
-    "note": "Geschwindigkeiten in Minuten je Seemeile aus einer Sollzeitentabelle für die Europe (Dreieck)",
+    "note": "Geschwindigkeiten in Minuten je Seemeile aus der Sollzeitentabelle der Europe; OK-Jolle gleich schnell. Länge der OK-Jolle für Startlinie und Tore.",
     "bands": [
       { "label": "5–8 kn", "wind": 6.5, "beat": 22, "run": 18, "reach": 13 },
       { "label": "8–12 kn", "wind": 10, "beat": 20, "run": 14, "reach": 10 },
