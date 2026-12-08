@@ -35,7 +35,7 @@ const arrow = (deg, glyph = '↓') => `<i style="transform:rotate(${Math.round(d
 
 const state = { model: -1, step: 1, selected: 0 };
 let site, models, fmt, data = null, times = [], cols = [], radar = [], flow = [], stand = null;
-let measuredFlow = '';
+let measuredFlow = '', dmiFlow = false;
 let measured = new Map(), latest = '';        // Station: Stundenwerte (Schluessel = Stunde) und Satz zum letzten Wert
 
 async function load() {
@@ -76,7 +76,7 @@ async function load() {
       }).catch((e) => console.warn(e));
     // Warnemuende: Stroemungsprognose des DMI an der Bezugsstelle
     fetch(`data/${site.id}/current.json`).then((r) => (r.ok ? r.json() : null))
-      .then((index) => index?.forecast && loadDmi(index.forecast.point).then((f) => { flow = f; render(); }))
+      .then((index) => index?.forecast && loadDmi(index.forecast.point).then((f) => { flow = f; dmiFlow = true; render(); credit(); }))
       .catch((e) => console.warn(e));
     if (place.current) {              // Radar und Meeresmodell gibt es nur fuer Palamos
       loadRadar().then((r) => { radar = r; headline(); }).catch((e) => console.warn(e));
@@ -481,8 +481,16 @@ async function main() {
   jump(toNow());                               // bei "jetzt" beginnen, Vergangenes liegt links
   $('warn').hidden = !stand.problem;           // ein alter Stand muss sichtbar bleiben, nicht nur hinter dem Info-Knopf
   $('warn').textContent = stand.problem ? `⚠ ${stand.problem} Stand von ${fmt.short.format(stand.at)}.` : '';
+  credit();
+}
+
+// Quellenzeile unter dem Info-Knopf; die Stroemung des DMI kann spaeter eintreffen als das Wetter
+function credit() {
+  if (!stand) return;
+  const current = PLACE[site.id].current ? ', Strom: <a href="https://www.icatmar.cat">ICATMAR</a>'
+    : dmiFlow ? ', Strom: <a href="https://www.dmi.dk/friedata">Danmarks Meteorologiske Institut (DMI)</a>' : '';
   $('source').innerHTML = `Abgerufen ${fmt.hm.format(stand.at)}. Wetter: <a href="https://open-meteo.com/">Open-Meteo</a>`
-    + `${PLACE[site.id].current ? ', Strom: <a href="https://www.icatmar.cat">ICATMAR</a>' : ''} (CC BY 4.0). Ohne Gewähr.`;
+    + `${current} (CC BY 4.0). Ohne Gewähr, nicht zur Navigation.`;
 }
 
 main().catch((e) => {
