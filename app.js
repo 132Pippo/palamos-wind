@@ -9,6 +9,7 @@ import { initGestures } from './gesten.js';
 import { initStation } from './stationmarke.js';
 import { initRevierwahl } from './revierwahl.js';
 import { initLayers } from './ebenen.js';
+import { keepOffline } from './offline.js';
 
 const $ = (id) => document.getElementById(id);
 let base = 'data/';
@@ -47,6 +48,7 @@ async function main() {
   const { sites } = await (await fetch('data/sites.json', { cache: 'no-cache' })).json();
   const site = chooseSite(sites);
   base = `data/${site.id}/`;
+  keepOffline(site.id);
   initRevierwahl($('siteButtons'), sites, site, (s) => {
     try { localStorage.setItem('revier', s.id); } catch { /* egal */ }
     location.search = `?site=${s.id}`;
@@ -56,7 +58,7 @@ async function main() {
     'Wetter: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0).',
     'Geländewirkung: eigene Rechnung mit OpenFOAM. 3D-Darstellung: <a href="vendor/LICENSE" target="_blank" rel="noopener">three.js (MIT)</a>.',
   ].join('<br>');
-  document.title = `${site.name} – Revieranalyse 3D`;
+  document.title = `Revieranalyse 3D – ${site.name}`;
   $('home').href = `./?site=${site.id}`;
 
   const meta = await (await fetch(`${base}meta.json`)).json();

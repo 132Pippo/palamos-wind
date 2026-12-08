@@ -6,6 +6,7 @@ import { modelBoxes } from './modellinfo.js';
 import { loadStation, stationLine, stationTable, stationTrend, hourly } from './station.js';
 import { initRevierwahl } from './revierwahl.js';
 import { loadDmi } from './dmi.js';
+import { keepOffline } from './offline.js';
 
 const $ = (id) => document.getElementById(id);
 const PLACE = {                       // Abfragepunkt auf dem Wasser
@@ -329,7 +330,8 @@ async function main() {
   const wanted = new URLSearchParams(location.search).get('site') || saved;
   site = sites.find((s) => s.id === wanted) ?? sites.find((s) => s.id === 'palamos') ?? sites[0];
   try { localStorage.setItem('revier', site.id); } catch { /* egal */ }
-  document.title = `${site.name} – Wetter`;
+  document.title = `Revieranalyse – ${site.name}`;
+  keepOffline(site.id, (ok) => { $('offline').hidden = !ok; });
   models = [...site.models, ...LONG].map((m) => ({ ...m, short: m.name.replace(' HD', '').replace('HARMONIE ', 'HAR ') }));
 
   const format = (options) => new Intl.DateTimeFormat('de-DE', { timeZone: site.timezone, ...options });
