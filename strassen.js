@@ -16,7 +16,7 @@ export async function initRoads({ world, site, meta, checkbox }) {
   const response = await fetch(`data/${site.id}/roads.json`, { cache: 'no-cache' });
   if (!response.ok) return;
   const roads = await response.json();
-  const limitX = (meta.width - 1) * meta.res / 2 * 0.9, limitY = (meta.height - 1) * meta.res / 2 * 0.9;   // im ausgeblendeten Rand nichts zeichnen
+  const limitX = (meta.width - 1) * meta.res / 2 * 1, limitY = (meta.height - 1) * meta.res / 2 * 1;
   const group = new THREE.Group();
   STYLE.forEach(({ half, color }, kind) => {
     const pos = [], index = [];

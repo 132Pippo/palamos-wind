@@ -20,5 +20,7 @@ export async function initRivers({ world, site }) {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geometry.setIndex(index);
   // polygonOffset: der Lauf soll nicht im Gelaende flimmern
-  world.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: '#2f6fb0', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: '#2f6fb0', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  world.add(mesh);
+  return mesh;
 }

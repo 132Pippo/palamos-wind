@@ -131,7 +131,7 @@ async function main() {
   geo.setAttribute('elev', new THREE.BufferAttribute(elev, 1));
   geo.setAttribute('coarse', new THREE.BufferAttribute(coarse, 1));
 
-  const band = Math.min(sizeX, sizeY) * 0.11;   // Breite des Randes, der in den Dunst uebergeht
+  const band = 0;   // frueher ein Rand, der in den Dunst uebergeht; abgeschafft, Baeume und Haeuser laufen bis zum Rand
   const uniforms = { uContours: { value: meta.hasDepth ? 1 : 0 }, uQuality: { value: 0 }, uTime: { value: 0 },
     uSat: { value: null }, uSatMix: { value: 0 }, uHalf: { value: new THREE.Vector2(sizeX / 2, sizeY / 2) }, uBand: { value: band }, uSky: { value: new THREE.Color('#dfe9f1') } };
   const open = new Float32Array(W * H);
@@ -156,12 +156,6 @@ async function main() {
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.07, 1.04, 0.86), field * 0.4);
           diffuseColor.rgb *= 1.0 - field * 0.05 * step(0.5, fract(vXY.x * 0.03 + vXY.y * 0.012));
         }
-        if (vElev < 0.0 && vElev > -400.0) {   // Wasser: feine Wellen und etwas Glanz
-          float w1 = sin(vXY.x * 0.045 + uTime * 0.9 + sin(vXY.y * 0.021) * 2.0) * sin(vXY.y * 0.06 - uTime * 0.7);
-          float w2 = sin(vXY.x * 0.11 - uTime * 1.3) * sin(vXY.y * 0.095 + uTime * 1.1);
-          diffuseColor.rgb *= 1.0 + 0.045 * w1 + 0.025 * w2;
-          diffuseColor.rgb += vec3(0.16) * pow(max(0.0, w1 * 0.7 + w2 * 0.3), 6.0);
-        }
         if (vElev < -0.5 && uContours > 0.5) {
           float f = vElev / 5.0;
           float line = 1.0 - smoothstep(0.0, 1.2, abs(fract(f - 0.5) - 0.5) / max(fwidth(f), 1e-5));
@@ -171,11 +165,7 @@ async function main() {
           float stripe = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 10.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.35, 0.05), 0.25 + 0.35 * stripe);
         }
-        if (uSatMix > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uSat, vUvS).rgb * 1.12, uSatMix);   // Luftbild ersetzt die Farben`).replace('#include <dithering_fragment>', `
-        float edge = min(uHalf.x - abs(vXY.x), uHalf.y - abs(vXY.y));
-        float haze = 1.0 - smoothstep(0.0, uBand, edge);
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky, haze * haze * 0.96);
-        #include <dithering_fragment>`);
+        if (uSatMix > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uSat, vUvS).rgb * 1.12, uSatMix);   // Luftbild ersetzt die Farben`);
   };
   world.add(new THREE.Mesh(geo, material));
   const terrain = world.children[0];
@@ -350,8 +340,10 @@ async function main() {
   $('buildings').onchange = (e) => { houses.visible = e.target.checked; };
   // Mit Luftbild bleiben Wald, Baeume und Haeuser dreidimensional; nur die Strassen aus OpenStreetMap entfallen,
   // denn im Foto sind sie ohnehin zu sehen
+  let rivers = null;
   const refresh = () => {
     const sat = uniforms.uSatMix.value > 0;
+    if (rivers) rivers.visible = !sat;      // im Foto sind auch die Fluesse zu sehen
     applySurface($('canopy').checked, sat);
     houses.visible = $('buildings').checked;
     const roads = $('roads');
@@ -396,7 +388,6 @@ async function main() {
   controls.addEventListener('start', anchor);
   controls.addEventListener('end', anchor);
 
-  scene.fog = new THREE.Fog('#dce8f1', Math.max(sizeX, sizeY) * 3, Math.max(sizeX, sizeY) * 9);   // fernes Land verschwimmt im Dunst
   const view = (top) => {
     controls.target.set(0, 0, 0);
     const d = Math.max(sizeX / Math.max(camera.aspect, 0.95), sizeY) * 1.45; // im Hochformat Raender anschneiden
@@ -463,7 +454,7 @@ async function main() {
   new ResizeObserver(fitView).observe(dock);
   fitView();
   initAreas({ scene, meta, site });
-  initRivers({ world, site }).catch((e) => console.error(e));
+  initRivers({ world, site }).then((mesh) => { rivers = mesh ?? null; refresh(); }).catch((e) => console.error(e));
   initRoads({ world, site, meta, checkbox: $('roads') }).catch((e) => console.error(e));
   initStation({ scene, world, meta, z, site }).catch((e) => console.error(e));
   initLayers();
