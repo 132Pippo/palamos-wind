@@ -8,7 +8,7 @@
   "current.js": "ad7be204eebe",
   "data/classes.json": "114ac16b58a1",
   "data/modellhinweise.json": "de22d6f6284b",
-  "data/sites.json": "619d27b085d8",
+  "data/sites.json": "9e89d6ba4cba",
   "dmi.js": "608cd61252a2",
   "ebenen.js": "bfb4f3828374",
   "fluesse.js": "592f108b2d36",
@@ -42,6 +42,8 @@
    "data/aarhus/canopy.q.bin": "6a872d02557a",
    "data/aarhus/current.json": "cce962e2b99d",
    "data/aarhus/meta.json": "a2cfc6243b44",
+   "data/aarhus/ortho.webp": "774810f925b0",
+   "data/aarhus/roads.json": "dcfd2641edfc",
    "data/aarhus/shade.bin": "947148ea4d2d",
    "data/aarhus/source.bin": "72f5248f284d",
    "data/aarhus/terrain.q.bin": "f2a0cc212d13"
@@ -50,6 +52,8 @@
    "data/douarnenez/buildings.json": "cc6f275033ac",
    "data/douarnenez/canopy.q.bin": "bde2141a129f",
    "data/douarnenez/meta.json": "df5464df0e4d",
+   "data/douarnenez/ortho.webp": "283f22429838",
+   "data/douarnenez/roads.json": "b90500423529",
    "data/douarnenez/shade.bin": "48e13e109296",
    "data/douarnenez/source.bin": "2a374b2bb379",
    "data/douarnenez/terrain.q.bin": "b5e88df8048d"
@@ -132,6 +136,8 @@
    "data/raa/canopy.q.bin": "df53cc52317a",
    "data/raa/current.json": "2d8ef50e49de",
    "data/raa/meta.json": "39d3a883c26d",
+   "data/raa/ortho.webp": "ef3d69175317",
+   "data/raa/roads.json": "326b2e73781a",
    "data/raa/shade.bin": "760b6fbfb716",
    "data/raa/source.bin": "d051bc51889e",
    "data/raa/terrain.q.bin": "d3d39b3bfa81"
@@ -143,6 +149,8 @@
    "data/rantzausminde/current_0900.bin": "5b2b9b3e8f45",
    "data/rantzausminde/current_2700.bin": "93328abc8b8f",
    "data/rantzausminde/meta.json": "06aff86c6bfa",
+   "data/rantzausminde/ortho.webp": "c712375c7b75",
+   "data/rantzausminde/roads.json": "6caeb8922951",
    "data/rantzausminde/shade.bin": "881edcccc4e0",
    "data/rantzausminde/source.bin": "bf7b1d4bb252",
    "data/rantzausminde/terrain.q.bin": "140e19ee9ed4"

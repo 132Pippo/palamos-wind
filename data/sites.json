@@ -50,7 +50,8 @@
    "attribution": [
     "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
     "Wassertiefe (grob, ca. 115 m): <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>.",
-    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
+    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL).",
+    "Luftbild: <a href=\"https://cloudless.eox.at\" target=\"_blank\" rel=\"noopener\">EOxCloudless</a> von EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025), <a href=\"https://creativecommons.org/licenses/by-nc-sa/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY-NC-SA 4.0</a>, nur nicht kommerziell, verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "sea",
    "hasDepth": true,
@@ -115,7 +116,8 @@
    "attribution": [
     "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
     "Wassertiefe (grob, ca. 115 m): <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>.",
-    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
+    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL).",
+    "Luftbild: © <a href=\"https://www.ign.fr\" target=\"_blank\" rel=\"noopener\">IGN</a>, BD ORTHO® (<a href=\"https://www.etalab.gouv.fr/licence-ouverte-open-licence/\" target=\"_blank\" rel=\"noopener\">Licence Ouverte 2.0</a>), verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "sea",
    "hasDepth": true
@@ -278,7 +280,8 @@
    "attribution": [
     "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
     "Wassertiefe (grob, ca. 115 m): <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>.",
-    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
+    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL).",
+    "Luftbild: <a href=\"https://cloudless.eox.at\" target=\"_blank\" rel=\"noopener\">EOxCloudless</a> von EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025), <a href=\"https://creativecommons.org/licenses/by-nc-sa/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY-NC-SA 4.0</a>, nur nicht kommerziell, verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "sea",
    "hasDepth": true,
@@ -335,7 +338,8 @@
    "attribution": [
     "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
     "Wassertiefe (grob, ca. 115 m): <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>.",
-    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL)."
+    "Küstenlinie, Wald, Hecken: © OpenStreetMap-Mitwirkende (ODbL).",
+    "Luftbild: <a href=\"https://cloudless.eox.at\" target=\"_blank\" rel=\"noopener\">EOxCloudless</a> von EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025), <a href=\"https://creativecommons.org/licenses/by-nc-sa/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY-NC-SA 4.0</a>, nur nicht kommerziell, verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "sea",
    "hasDepth": true,
