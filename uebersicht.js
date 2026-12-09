@@ -451,6 +451,7 @@ async function main() {
   const { sites } = await (await fetch('data/sites.json', { cache: 'no-cache' })).json();
   let saved = null;
   try { saved = localStorage.getItem('revier'); } catch { /* ohne Speicher weiter */ }
+  try { localStorage.setItem('revierNamen', JSON.stringify(Object.fromEntries(sites.map((s) => [s.id, s.name])))); } catch { /* egal */ }
   const wanted = new URLSearchParams(location.search).get('site') || saved;
   site = sites.find((s) => s.id === wanted) ?? sites.find((s) => s.id === 'palamos') ?? sites[0];
   try { localStorage.setItem('revier', site.id); } catch { /* egal */ }

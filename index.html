@@ -26,6 +26,9 @@
   [hidden] { display: none !important; }
   header { display: flex; align-items: center; gap: 6px; padding: 8px 10px 2px; background: var(--page); }
   header .sites { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }   /* eine Zeile zum Wischen */
+  /* Revierknopf von Anfang an da (gleicher Platz und Aussehen wie der echte), bis die Revierliste geladen ist */
+  .rw-vorab { font-weight: 600; display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 14px; border-radius: 9px; border: 1px solid #16232e; background: #16232e; color: #fff; white-space: nowrap; opacity: 1; }
+  @media (prefers-color-scheme: dark) { .rw-vorab { background: #d6e3ee; border-color: #d6e3ee; color: #0a0f14; } }
   .strip button { background: var(--panel); border: 1px solid var(--edge); border-radius: 9px; }
   .strip button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   .ansicht { display: flex; flex: none; border: 1px solid var(--accent); border-radius: 9px; overflow: hidden; background: var(--panel); }
@@ -33,7 +36,7 @@
   .ansicht [aria-current] { background: var(--accent); color: var(--on-accent); }
   #about { margin-left: auto; padding: 0 8px; font-size: 22px; flex: none; }
   #warn { padding: 4px 12px; background: var(--warn); font-size: 13px; }
-  @media (max-width: 420px) { header { gap: 4px; } .ansicht > * { padding: 0 8px; font-size: 13px; } #about { padding: 0 2px; } header .rw-button { padding: 6px 9px; gap: 5px; } }
+  @media (max-width: 420px) { header { gap: 4px; } .ansicht > * { padding: 0 8px; font-size: 13px; } #about { padding: 0 2px; } header .rw-button, header .rw-vorab { padding: 6px 9px; gap: 5px; } }
   .strip { display: flex; gap: 6px; overflow-x: auto; padding: 4px 10px; scrollbar-width: none; flex: none; background: var(--page); }
   .strip::-webkit-scrollbar { display: none; }
   #days button { flex-direction: column; min-width: 46px; padding: 3px 8px; line-height: 1.2; font-weight: 600; }
@@ -179,7 +182,7 @@
 </head>
 <body>
 <header>
-  <div class="sites" id="sites" role="group" aria-label="Revier wählen"></div>
+  <div class="sites" id="sites" role="group" aria-label="Revier wählen"><button type="button" id="rwVorab" class="rw-vorab" disabled>Revier <span aria-hidden="true">▾</span></button><script>try{var n=JSON.parse(localStorage.getItem("revierNamen")||"{}"),i=new URLSearchParams(location.search).get("site")||localStorage.getItem("revier");if(n[i])document.getElementById("rwVorab").firstChild.textContent=n[i]+" "}catch(e){}</script></div>
   <nav class="ansicht" aria-label="Ansicht"><span aria-current="page">Wetter</span><a id="open3d" href="karte.html">3D-Karte</a></nav>
   <button type="button" id="about" aria-label="Info zu Modellen und Quellen" title="Modelle und Quellen">ⓘ</button>
 </header>
