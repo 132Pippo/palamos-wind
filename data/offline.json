@@ -139,9 +139,11 @@
   "sorpesee": {
    "data/sorpesee/buildings.json": "5739e64556d6",
    "data/sorpesee/canopy.bin": "31d095774063",
-   "data/sorpesee/cfd.json": "60a00f208082",
+   "data/sorpesee/cfd.json": "be3018abb9d3",
    "data/sorpesee/cfd_225.bin": "5c8d9c0eca6e",
    "data/sorpesee/cfd_225_ti.bin": "6f8fdc077c6b",
+   "data/sorpesee/cfd_270.bin": "9c7d01a6ee38",
+   "data/sorpesee/cfd_270_ti.bin": "3e158793b7cb",
    "data/sorpesee/meta.json": "a5ce025e0ac6",
    "data/sorpesee/source.bin": "e4f42429f992",
    "data/sorpesee/terrain.bin": "1489abf2b9ee"
