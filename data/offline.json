@@ -1,7 +1,7 @@
 {
  "app": {
   "./": "",
-  "app.js": "a9be9efc47f8",
+  "app.js": "300dd75779f8",
   "areas.js": "1959c0e6a474",
   "briefing.js": "0a7e03062fe3",
   "course.js": "789763656bbf",
@@ -33,7 +33,7 @@
   "vendor/three.core.js": "1d4701bd2f23",
   "vendor/three.module.js": "f7cfa843487e",
   "wetter.js": "cf4a82cc23ca",
-  "wind.js": "9e2beb50ebe1",
+  "wind.js": "31147d7e92f6",
   "windfarben.js": "275f33858856"
  },
  "sites": {

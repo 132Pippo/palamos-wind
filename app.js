@@ -67,7 +67,9 @@ async function main() {
   keepOffline(site.id);
   initRevierwahl($('siteButtons'), sites, site, (s) => {
     try { localStorage.setItem('revier', s.id); } catch { /* egal */ }
-    location.search = `?site=${s.id}`;
+    saveView();
+    const zeit = +document.body.dataset.zeit;
+    location.search = `?site=${s.id}${zeit ? `&t=${zeit}` : ''}`;
   });
   $('sources').innerHTML = [...site.attribution,
     'Gebäude: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL).',
@@ -331,7 +333,7 @@ async function main() {
   world.add(water);
 
   const setExag = (v) => { world.scale.z = v; $('exVal').textContent = `${v}×`; };
-  $('exag').oninput = (e) => setExag(+e.target.value);
+  $('exag').oninput = (e) => { $('exag').dataset.touched = '1'; setExag(+e.target.value); };
   if (site.exaggeration) $('exag').value = site.exaggeration;     // Bergreviere brauchen weniger
   setExag(+$('exag').value);
   $('contours').onchange = (e) => { uniforms.uContours.value = +e.target.checked; };
@@ -360,7 +362,8 @@ async function main() {
       uniforms.uSat.value = tex;
       label.hidden = false;
       const apply = () => { uniforms.uSatMix.value = +box.checked; refresh(); };
-      box.onchange = apply;
+      try { box.checked = localStorage.getItem('luftbild') === '1'; } catch { /* ohne Speicher aus */ }
+      box.onchange = () => { try { localStorage.setItem('luftbild', box.checked ? '1' : '0'); } catch { /* egal */ } apply(); };
       apply();
     }, undefined, () => {});
   }
@@ -388,6 +391,18 @@ async function main() {
   controls.addEventListener('start', anchor);
   controls.addEventListener('end', anchor);
 
+  const CHECKS = ['wLines', 'wColors', 'wTurb', 'rShow', 'rZones', 'areas', 'contours', 'water', 'buildings', 'canopy', 'quality'];
+  function saveView() {
+    try {
+      const k = Math.max(sizeX, sizeY), o = camera.position.clone().sub(controls.target);
+      const checks = {};
+      for (const id of CHECKS) if ($(id)) checks[id] = $(id).checked;
+      sessionStorage.setItem('ansicht3d', JSON.stringify({
+        at: Date.now(), tab, checks, cam: [o.x / k, o.y / k, o.z / k],
+        exag: $('exag').dataset.touched ? +$('exag').value : null,
+      }));
+    } catch { /* ohne Speicher bleibt alles beim Alten */ }
+  }
   const view = (top) => {
     controls.target.set(0, 0, 0);
     const d = Math.max(sizeX / Math.max(camera.aspect, 0.95), sizeY) * 1.45; // im Hochformat Raender anschneiden
@@ -461,7 +476,7 @@ async function main() {
   let course = null;
   const windReady = initWind({ world, meta, z, canopy, site }).then((w) => { wind = w; wind.setVisible(layer === 'wind'); }).catch((e) => console.error(e));
   const currentReady = initCurrent({ world, meta, z, site }).then((c) => { current = c; $('tabCurrent').hidden = !c; }).catch((e) => console.error(e));
-  initCourse({ scene, camera, dom: renderer.domElement, controls, meta, z, site, getWind: () => wind, getCurrent: () => current })
+  const courseReady = initCourse({ scene, camera, dom: renderer.domElement, controls, meta, z, site, getWind: () => wind, getCurrent: () => current })
     .then(async (c) => {
       course = c;
       await Promise.all([windReady, currentReady]);
@@ -472,6 +487,26 @@ async function main() {
       course.update();                             // falls die Bahn schon vor den Wetterdaten angehakt wurde
       if (tab === 'course' && !courseOffered) { courseOffered = true; if (!$('rShow').checked) $('rShow').click(); }
     }).catch((e) => console.error(e));
+
+  // Revierwechsel innerhalb der 3D-Karte: Ebenen, Reiter, Kippwinkel, Abstand und (falls verstellt) Ueberhoehung bleiben.
+  // Beim Oeffnen vom Wetter oder beim Neuladen gilt das nicht: dort sind Windlinien und Windfarben an.
+  Promise.all([windReady, currentReady, courseReady]).then(() => {
+    let snap = null;
+    try { snap = JSON.parse(sessionStorage.getItem('ansicht3d')); sessionStorage.removeItem('ansicht3d'); } catch { /* ohne */ }
+    if (!snap || Date.now() - snap.at > 60000) return;
+    if (snap.tab && (snap.tab !== 'current' || !$('tabCurrent').hidden)) showTab(snap.tab);
+    for (const [id, on] of Object.entries(snap.checks)) {
+      const box = $(id);
+      if (box && !box.closest('label')?.hidden && box.checked !== on) box.click();
+    }
+    if (snap.exag) { $('exag').value = snap.exag; setExag(+snap.exag); }
+    if (snap.cam) {
+      const k = Math.max(sizeX, sizeY);
+      controls.target.set(0, 0, 0);
+      camera.position.set(snap.cam[0] * k, snap.cam[1] * k, snap.cam[2] * k);
+      controls.update();
+    }
+  });
 
   // Klick (ohne Ziehen) liest Tiefe bzw. Hoehe ab
   const ray = new THREE.Raycaster();

@@ -786,6 +786,7 @@ export async function initWind(ctx) {
   const listeners = [];
   function draw() {
     if (!times.length) return;
+    document.body.dataset.zeit = String(times[t] ?? '');      // fuer den Revierwechsel: gleicher Zeitpunkt
     drawLines();
     drawTable();
     drawChart();
@@ -859,7 +860,7 @@ export async function initWind(ctx) {
   function restore() {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(KEY)); } catch { /* neu anfangen */ }
-    const want = { lines: true, map: 'speed', ...saved };
+    const want = { lines: true, map: 'speed', terrain: saved?.terrain };   // Linien und Farben sind beim Oeffnen immer an
     if (want.lines === false) { $('wLines').checked = false; stream.mesh.visible = false; }
     if (!['', 'speed', 'turb'].includes(want.map) || (want.map === 'turb' && !cases.some((c) => c.tiField))) want.map = 'speed';
     if (want.map && [...$('wMap').options].some((o) => o.value === want.map)) {
