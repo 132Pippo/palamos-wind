@@ -43,13 +43,17 @@ function skyTexture() {
   return texture;
 }
 
-function ramp(stops, v) {
-  if (v <= stops[0][0]) return new THREE.Color(stops[0][1]);
-  for (let i = 1; i < stops.length; i++) {
-    const [b, cb] = stops[i], [a, ca] = stops[i - 1];
-    if (v <= b) return new THREE.Color(ca).lerp(new THREE.Color(cb), (v - a) / (b - a));
+// Farbverlauf: schreibt in ein vorhandenes Color-Objekt (je Zelle neue Objekte und Farbtexte zu lesen war der Hauptkostenpunkt)
+const parsedStops = new Map();
+function rampInto(out, stops, v) {
+  let p = parsedStops.get(stops);
+  if (!p) { p = stops.map(([a, hex]) => [a, new THREE.Color(hex)]); parsedStops.set(stops, p); }
+  if (v <= p[0][0]) return out.copy(p[0][1]);
+  for (let i = 1; i < p.length; i++) {
+    const [b, cb] = p[i], [a, ca] = p[i - 1];
+    if (v <= b) return out.copy(ca).lerp(cb, (v - a) / (b - a));
   }
-  return new THREE.Color(stops.at(-1)[1]);
+  return out.copy(p.at(-1)[1]);
 }
 
 // Revier waehlen: Adresse (?site=...), sonst zuletzt benutzt, sonst das erste
@@ -65,6 +69,11 @@ async function main() {
   const site = chooseSite(sites);
   base = `data/${site.id}/`;
   keepOffline(site.id);
+  // Dateien schon jetzt anfordern: sie laden dann waehrend die Seite rechnet, nicht erst danach
+  for (const f of ['roads.json', 'rivers.json', 'cfd.json']) fetch(`${base}${f}`, { cache: 'no-cache' }).catch(() => {});
+  let wishSat = false;
+  try { wishSat = localStorage.getItem('luftbild') === '1'; } catch { /* aus */ }
+  if (wishSat) fetch(`${base}ortho.jpg`).catch(() => {});
   initRevierwahl($('siteButtons'), sites, site, (s) => {
     try { localStorage.setItem('revier', s.id); } catch { /* egal */ }
     saveView();
@@ -196,6 +205,7 @@ async function main() {
     for (let r = 0; r < H; r++) {
       for (let c = 0; c < W; c++) {
         const i = r * W + c, h0 = surfaceAt[i];
+        if (z[i] < 0) continue;            // auf dem Wasser nicht noetig, dort wird nichts beschattet
         let worst = 0;
         for (let s = 1; s <= steps; s++) {
           const d = s * stepM;
@@ -227,17 +237,29 @@ async function main() {
       }
     }
   }
+  // Jede Oberflaeche (ohne Kronen, mit Kronen, mit geglaetteten Kronen) wird nur einmal berechnet; danach genuegt Kopieren
+  const surfaceCache = new Map();
   function applySurface(withCanopy, smooth = false) {
+    const key = withCanopy ? (smooth ? 'weich' : 'kronen') : 'flach';
+    const hit = surfaceCache.get(key);
+    if (hit) {
+      pos.array.set(hit.pos); colors.set(hit.col); open.set(hit.open); geo.attributes.normal.array.set(hit.normal);
+      for (const a of ['position', 'color', 'open', 'normal']) geo.attributes[a].needsUpdate = true;
+      placeTrees();
+      treeMesh.visible = withCanopy;
+      return;
+    }
+    const c = new THREE.Color(), forest = new THREE.Color(), lakeColor = new THREE.Color(LAKE_COLOR);
+    const landStops = meta.zmax > 600 ? LAND_ALP : meta.waterKind === 'lake' ? LAND_LAKE : LAND;
     for (let i = 0; i < W * H; i++) {
       const h = z[i], veg = withCanopy ? (smooth ? soft[i] : canopy[i]) : 0;
       pos.setZ(i, h + veg);
-      const c = h < 0 ? (meta.hasDepth ? ramp(DEPTH, -h) : new THREE.Color(LAKE_COLOR))
-        : ramp(meta.zmax > 600 ? LAND_ALP : meta.waterKind === 'lake' ? LAND_LAKE : LAND, h);
+      if (h < 0) { if (meta.hasDepth) rampInto(c, DEPTH, -h); else c.copy(lakeColor); } else rampInto(c, landStops, h);
       let isOpen = 0;
       if (h >= 0) {
         if (veg > 1.5) {   // Wald und Gebuesch: nach Hoehe von hell nach dunkel, je Zelle etwas anders
           const f = Math.min(1, (veg - 1.5) / 18) * 2;
-          const forest = f < 1 ? FOREST[0].clone().lerp(FOREST[1], f) : FOREST[1].clone().lerp(FOREST[2], f - 1);
+          if (f < 1) forest.copy(FOREST[0]).lerp(FOREST[1], f); else forest.copy(FOREST[1]).lerp(FOREST[2], f - 1);
           forest.multiplyScalar(0.88 + 0.24 * rnd(i));
           c.lerp(forest, 0.92);
         } else {
@@ -259,6 +281,7 @@ async function main() {
     geo.attributes.color.needsUpdate = true;
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
+    surfaceCache.set(key, { pos: pos.array.slice(), col: colors.slice(), open: open.slice(), normal: geo.attributes.normal.array.slice() });
   }
   // Baeume: kleine Kegel auf den bewachsenen Zellen, ueber die geschlossene Kronenflaeche hinaus
   const treeSpots = [];
@@ -352,11 +375,24 @@ async function main() {
     if (!roads.closest('label').hidden && roads.checked === sat) { roads.checked = !sat; roads.dispatchEvent(new Event('change')); }
   };
   $('canopy').onchange = refresh;
+  // Die anderen Oberflaechen (ohne Baeume, mit Luftbild) im Hintergrund vorrechnen, damit das erste Umschalten sofort geht
+  const warm = () => {
+    const todo = [() => applySurface(false)];
+    if (uniforms.uSat.value) todo.push(() => applySurface(true, true));
+    const step = () => {
+      const job = todo.shift();
+      if (!job) { refresh(); return; }
+      job();
+      setTimeout(step, 400);
+    };
+    step();
+  };
+  setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(warm, { timeout: 4000 }) : warm()), 6000);
   // Luftbild (scripts/14_luftbild.py): nur wo vorhanden
   {
     const box = $('sat'), label = box.closest('label');
     label.hidden = true;
-    new THREE.TextureLoader().load(`${base}ortho.jpg`, (tex) => {
+    const loadSat = () => new THREE.TextureLoader().load(`${base}ortho.jpg`, (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
       uniforms.uSat.value = tex;
@@ -366,6 +402,7 @@ async function main() {
       box.onchange = () => { try { localStorage.setItem('luftbild', box.checked ? '1' : '0'); } catch { /* egal */ } apply(); };
       apply();
     }, undefined, () => {});
+    if (wishSat) loadSat(); else setTimeout(loadSat, 4000);   // ohne Wunsch erst nach dem Start im Hintergrund, spart Daten und Zeit
   }
 
   // Dreh- und Schiebepunkt auf das Gelaende legen, auf das man gerade schaut. Sonst richtet sich das Tempo

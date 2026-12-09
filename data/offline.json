@@ -1,7 +1,7 @@
 {
  "app": {
   "./": "",
-  "app.js": "300dd75779f8",
+  "app.js": "580e1eee165a",
   "areas.js": "1959c0e6a474",
   "briefing.js": "0a7e03062fe3",
   "course.js": "789763656bbf",
@@ -221,13 +221,15 @@
   "zwischenahn": {
    "data/zwischenahn/buildings.json": "4ba710bef73d",
    "data/zwischenahn/canopy.bin": "caf21e721a64",
-   "data/zwischenahn/cfd.json": "3f545aa8d1ec",
+   "data/zwischenahn/cfd.json": "329492e2b11f",
    "data/zwischenahn/cfd_000.bin": "e997f01441fe",
    "data/zwischenahn/cfd_000_ti.bin": "73c97baff1c0",
    "data/zwischenahn/cfd_045.bin": "5cd60ff196ed",
    "data/zwischenahn/cfd_045_ti.bin": "725edf63ea1a",
    "data/zwischenahn/cfd_090.bin": "e659ec54c933",
    "data/zwischenahn/cfd_090_ti.bin": "9735e31148c6",
+   "data/zwischenahn/cfd_135.bin": "10412b086fdf",
+   "data/zwischenahn/cfd_135_ti.bin": "e10cd6e1cb71",
    "data/zwischenahn/cfd_180.bin": "8bbfeefc832e",
    "data/zwischenahn/cfd_180_ti.bin": "d373b4c48045",
    "data/zwischenahn/cfd_225.bin": "b7ad40e1ea02",
