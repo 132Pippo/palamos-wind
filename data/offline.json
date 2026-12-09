@@ -8,7 +8,7 @@
   "current.js": "ad7be204eebe",
   "data/classes.json": "114ac16b58a1",
   "data/modellhinweise.json": "de22d6f6284b",
-  "data/sites.json": "c62014fcbfaa",
+  "data/sites.json": "78f1be3464b9",
   "dmi.js": "608cd61252a2",
   "ebenen.js": "bfb4f3828374",
   "fluesse.js": "592f108b2d36",
@@ -120,7 +120,9 @@
    "data/palamos/current_3150.bin": "03df0f8609b4",
    "data/palamos/current_3375.bin": "f5d181c514c7",
    "data/palamos/meta.json": "27fb819e446b",
+   "data/palamos/ortho.webp": "37d50785b866",
    "data/palamos/places.json": "e2e2c2638ec1",
+   "data/palamos/roads.json": "bec681146ae5",
    "data/palamos/shade.bin": "4ec89ae834ce",
    "data/palamos/source.bin": "5dbdc0371ae2",
    "data/palamos/terrain.q.bin": "401ecca8e2c5"

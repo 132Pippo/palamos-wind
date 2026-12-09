@@ -222,7 +222,7 @@
     }
    ],
    "attribution": [
-    "Gelände, Oberfläche, Bathymetrie: <a href=\"https://www.icgc.cat\" target=\"_blank\" rel=\"noopener\">Institut Cartogràfic i Geològic de Catalunya</a> (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), bearbeitet.",
+    "Gelände, Oberfläche, Luftbild, Bathymetrie: <a href=\"https://www.icgc.cat\" target=\"_blank\" rel=\"noopener\">Institut Cartogràfic i Geològic de Catalunya</a> (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), bearbeitet.",
     "Tieferes Wasser: <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\" target=\"_blank\" rel=\"noopener\">EMODnet Bathymetry</a>."
    ],
    "waterKind": "sea",
