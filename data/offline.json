@@ -212,9 +212,11 @@
   "zwischenahn": {
    "data/zwischenahn/buildings.json": "4ba710bef73d",
    "data/zwischenahn/canopy.bin": "caf21e721a64",
-   "data/zwischenahn/cfd.json": "3e6aa30c4b1c",
+   "data/zwischenahn/cfd.json": "c2b1a73e0b04",
    "data/zwischenahn/cfd_225.bin": "b7ad40e1ea02",
    "data/zwischenahn/cfd_225_ti.bin": "fa1da654fa95",
+   "data/zwischenahn/cfd_270.bin": "007fed5f0143",
+   "data/zwischenahn/cfd_270_ti.bin": "2b12cd87eab8",
    "data/zwischenahn/meta.json": "159de6dd09b4",
    "data/zwischenahn/source.bin": "98e18feff782",
    "data/zwischenahn/terrain.bin": "4d7ff02299a8"
