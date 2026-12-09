@@ -218,9 +218,26 @@ async function main() {
   }
   const SHORE = new THREE.Color('#b9b57f'), TOWN = new THREE.Color('#c8c1b4');
   const FOREST = [new THREE.Color('#7f9b55'), new THREE.Color('#4a7a3f'), new THREE.Color('#2f5a37')];
-  function applySurface(withCanopy) {
+  // Mit Luftbild: Kronenhoehe geglaettet und in Siedlungen weggelassen (dort stehen die Haeuser als eigene Koerper),
+  // damit das Foto auf dem Wald plastisch liegt, ohne in Zacken gezogen zu werden
+  const soft = new Float32Array(W * H);
+  {
+    const flat = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) flat[i] = urban[i] ? 0 : Math.min(canopy[i], 16);
+    for (let r = 0; r < H; r++) {
+      for (let c = 0; c < W; c++) {
+        let sum = 0, n = 0;
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+          const rr = r + dr, cc = c + dc;
+          if (rr >= 0 && cc >= 0 && rr < H && cc < W) { sum += flat[rr * W + cc]; n++; }
+        }
+        soft[r * W + c] = sum / n;
+      }
+    }
+  }
+  function applySurface(withCanopy, smooth = false) {
     for (let i = 0; i < W * H; i++) {
-      const h = z[i], veg = withCanopy ? canopy[i] : 0;
+      const h = z[i], veg = withCanopy ? (smooth ? soft[i] : canopy[i]) : 0;
       pos.setZ(i, h + veg);
       const c = h < 0 ? (meta.hasDepth ? ramp(DEPTH, -h) : new THREE.Color(LAKE_COLOR))
         : ramp(meta.zmax > 600 ? LAND_ALP : meta.waterKind === 'lake' ? LAND_LAKE : LAND, h);
@@ -244,6 +261,7 @@ async function main() {
       c.toArray(colors, i * 3);
     }
     geo.attributes.open.needsUpdate = true;
+    placeTrees();
     treeMesh.visible = withCanopy;
     pos.needsUpdate = true;
     geo.attributes.color.needsUpdate = true;
@@ -262,7 +280,7 @@ async function main() {
         if (veg <= 3 || z[i] < 0) continue;
         if (Math.abs((c - (W - 1) / 2) * res) > sizeX / 2 - band * 0.9 || Math.abs(((H - 1) / 2 - r) * res) > sizeY / 2 - band * 0.9) continue;
         const jx = (rnd(i * 3.1) - 0.5) * stride * res, jy = (rnd(i * 5.7) - 0.5) * stride * res;
-        treeSpots.push({ x: (c - (W - 1) / 2) * res + jx, y: ((H - 1) / 2 - r) * res + jy, base: z[i] + veg, veg, k: rnd(i * 7.3) });
+        treeSpots.push({ x: (c - (W - 1) / 2) * res + jx, y: ((H - 1) / 2 - r) * res + jy, base: z[i] + veg, veg, k: rnd(i * 7.3), i });
       }
     }
   }
@@ -270,12 +288,13 @@ async function main() {
   cone.rotateX(Math.PI / 2);
   cone.translate(0, 0, 0.5);
   const treeMesh = new THREE.InstancedMesh(cone, new THREE.MeshLambertMaterial({ flatShading: true }), Math.max(1, treeSpots.length));
-  {
+  // Baeume stehen auf der Oberflaeche, die gerade gezeigt wird (mit oder ohne geglaettete Kronen)
+  function placeTrees() {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), t = new THREE.Vector3();
     const col = new THREE.Color();
     treeSpots.forEach((tr, n) => {
-      const height = Math.min(20, 4 + tr.veg * 0.45), width = Math.max(3, height * (0.2 + 0.1 * tr.k));
-      t.set(tr.x, tr.y, tr.base - height * 0.55);
+      const height = Math.min(20, 4 + tr.veg * 0.45), width = Math.max(4, height * (0.4 + 0.2 * tr.k));
+      t.set(tr.x, tr.y, pos.getZ(tr.i) - height * 0.55);
       s.set(width, width, height);
       m.compose(t, q, s);
       treeMesh.setMatrixAt(n, m);
@@ -328,13 +347,13 @@ async function main() {
   $('contours').onchange = (e) => { uniforms.uContours.value = +e.target.checked; };
   $('quality').onchange = (e) => { uniforms.uQuality.value = +e.target.checked; };
   $('water').onchange = (e) => { water.visible = e.target.checked; };
-  $('buildings').onchange = (e) => { houses.visible = e.target.checked && !uniforms.uSatMix.value; };
-  // Mit Luftbild liegt das Foto auf dem glatten Gelaende: Baumhoehen wuerden es zu Zacken ziehen
+  $('buildings').onchange = (e) => { houses.visible = e.target.checked; };
+  // Mit Luftbild bleiben Wald, Baeume und Haeuser dreidimensional; nur die Strassen aus OpenStreetMap entfallen,
+  // denn im Foto sind sie ohnehin zu sehen
   const refresh = () => {
     const sat = uniforms.uSatMix.value > 0;
-    applySurface($('canopy').checked && !sat);
-    treeMesh.visible = $('canopy').checked && !sat;
-    houses.visible = $('buildings').checked && !sat;      // im Foto sind Haeuser und Strassen schon zu sehen
+    applySurface($('canopy').checked, sat);
+    houses.visible = $('buildings').checked;
     const roads = $('roads');
     if (!roads.closest('label').hidden && roads.checked === sat) { roads.checked = !sat; roads.dispatchEvent(new Event('change')); }
   };
