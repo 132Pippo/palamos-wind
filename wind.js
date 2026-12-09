@@ -821,6 +821,7 @@ export async function initWind(ctx) {
     // Eine Farbkarte braucht Gelaendewirkung: sonst auf den Testfall wechseln
     if (mapKind && mapKind !== 'speed' && mapKind !== 'turb' && !terrainEffect().effect) { mode = `test:${cases[0].dir}`; $('wMode').value = mode; }
     draw();
+    remember();
   };
   $('wLineColor').onchange = (e) => {
     byTurn = e.target.value === 'turn';
@@ -832,20 +833,43 @@ export async function initWind(ctx) {
     if (boost > 1 && !terrainEffect().effect) { mode = `test:${cases[0].dir}`; $('wMode').value = mode; }
     draw();
   };
-  $('wLines').onchange = (e) => { stream.mesh.visible = e.target.checked; scale(); };
+  $('wLines').onchange = (e) => { stream.mesh.visible = e.target.checked; scale(); remember(); };
   $('wColors').onchange = (e) => {
     mapKind = e.target.checked ? 'speed' : '';
     $('wMap').value = mapKind;
     // Windfarben zeigen von Haus aus den Wind mit Gelaendewirkung
     if (mapKind && mode === 'raw' && cases.length) { mode = 'terrain'; $('wMode').value = mode; }
     draw();
+    remember();
   };
   $('wTurb').onchange = (e) => {
     mapKind = e.target.checked ? 'turb' : '';
     $('wMap').value = mapKind;
     draw();
+    remember();
   };
-  for (const b of $('wTerrain').children) b.onclick = () => { mode = b.dataset.v; $('wMode').value = mode; draw(); };
+  for (const b of $('wTerrain').children) b.onclick = () => { mode = b.dataset.v; $('wMode').value = mode; draw(); remember(); };
+
+  // Windebenen merken (gilt fuer alle Reviere): Linien, Farbkarte (Windfarben oder Unruhe) und ob mit Gelaende.
+  // Beim allerersten Oeffnen der Karte sind Windlinien und Windfarben auf dem Wasser an.
+  const KEY = 'ebenen-wind';
+  function remember() {
+    try { localStorage.setItem(KEY, JSON.stringify({ lines: stream.mesh.visible, map: mapKind, terrain: mode === 'terrain' || mode === 'raw' ? mode : undefined })); } catch { /* ohne Speicher weiter */ }
+  }
+  function restore() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(KEY)); } catch { /* neu anfangen */ }
+    const want = { lines: true, map: 'speed', ...saved };
+    if (want.lines === false) { $('wLines').checked = false; stream.mesh.visible = false; }
+    if (!['', 'speed', 'turb'].includes(want.map) || (want.map === 'turb' && !cases.some((c) => c.tiField))) want.map = 'speed';
+    if (want.map && [...$('wMap').options].some((o) => o.value === want.map)) {
+      mapKind = want.map;
+      $('wMap').value = mapKind;
+      // Farbkarten zeigen das Gelaende; eine gespeicherte Wahl "nur Wettermodell" bleibt
+      mode = cases.length && want.terrain !== 'raw' ? 'terrain' : 'raw';
+      $('wMode').value = mode;
+    }
+  }
 
   let wanted = +new URLSearchParams(location.search).get('t') || 0;
   // deutlicher Hinweis oben im Wind- und Bahn-Reiter, wenn der Wetterdienst nicht liefert
@@ -893,6 +917,7 @@ export async function initWind(ctx) {
     }
   }
   $('wReload').onclick = () => refresh(true);
+  restore();
   await refresh();
 
   return {
