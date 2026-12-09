@@ -699,18 +699,7 @@
     "Luftbild: © GeoBasis-DE/LGLN, DOP20 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "lake",
-   "hasDepth": false,
-   "station": {
-    "provider": "dwd",
-    "wmo": true,
-    "code": "10210",
-    "name": "Friesoythe (DWD)",
-    "lat": 53.0643,
-    "lon": 7.9022,
-    "where": "Station an Land in Friesoythe-Altenoythe, rund 17 km südsüdwestlich des Sees",
-    "credit": "Deutscher Wetterdienst über Bright Sky (CC BY 4.0)",
-    "url": "https://brightsky.dev"
-   }
+   "hasDepth": false
   }
  ]
 }
