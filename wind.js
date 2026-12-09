@@ -256,6 +256,8 @@ function makeStreamlines(ctx, points) {
 }
 
 // Gelaendewirkung aus den vorab gerechneten OpenFOAM-Faellen (scripts/03_cfd.py)
+const cfdLoading = new Map();
+export function preloadCfd(site) { if (!cfdLoading.has(site)) cfdLoading.set(site, loadCfd(site).catch(() => [])); }
 async function loadCfd(site) {
   const response = await fetch(`data/${site}/cfd.json`, { cache: 'no-store' });
   if (!response.ok) return [];
@@ -515,7 +517,8 @@ export async function initWind(ctx) {
   layer.add(stream.mesh, ring, colorMap.mesh);
 
   let times = [], data = [], start = 0, t = 0, model = 0, selected = null, days = 3;
-  const cases = await loadCfd(ctx.site.id).catch(() => []);
+  preloadCfd(ctx.site.id);
+  const cases = await cfdLoading.get(ctx.site.id).catch(() => []);
   let mode = 'raw', clicked = null, mapKind = '', byTurn = false, boost = 1;
   $('wBoost').closest('label').hidden = !cases.length;
   $('wLineColor').closest('label').hidden = !cases.length;

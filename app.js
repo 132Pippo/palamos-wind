@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { initWind } from './wind.js';
+import { initWind, preloadCfd } from './wind.js';
 import { initCurrent } from './current.js';
 import { initCourse } from './course.js';
 import { initAreas } from './areas.js';
@@ -70,7 +70,7 @@ async function main() {
   base = `data/${site.id}/`;
   keepOffline(site.id);
   // Dateien schon jetzt anfordern: sie laden dann waehrend die Seite rechnet, nicht erst danach
-  for (const f of ['roads.json', 'rivers.json', 'cfd.json']) fetch(`${base}${f}`, { cache: 'no-cache' }).catch(() => {});
+  for (const f of ['roads.json', 'rivers.json']) fetch(`${base}${f}`, { cache: 'no-cache' }).catch(() => {});
   let wishSat = false;
   try { wishSat = localStorage.getItem('luftbild') === '1'; } catch { /* aus */ }
   if (wishSat) fetch(`${base}ortho.jpg`).catch(() => {});
@@ -89,9 +89,11 @@ async function main() {
   $('home').href = `./?site=${site.id}`;
 
   const meta = await (await fetch(`${base}meta.json`)).json();
-  const [z, canopy, source, buildings] = await Promise.all([
+  preloadCfd(site.id);          // Windrichtungen der Gelaenderechnung schon waehrend der Rechnung laden
+  const [z, canopy, source, buildings, shadeFile] = await Promise.all([
     bin('terrain.bin', Float32Array), bin('canopy.bin', Float32Array), bin('source.bin', Uint8Array),
     (await fetch(`${base}buildings.json`)).json(),
+    bin('shade.bin', Uint8Array).catch(() => null),      // vorberechnet mit scripts/15_schatten.py
   ]);
   const { width: W, height: H, res } = meta;
   const sizeX = (W - 1) * res, sizeY = (H - 1) * res;
@@ -197,7 +199,9 @@ async function main() {
   const rnd = (i) => { const s = Math.sin(i * 12.9898) * 43758.5453; return s - Math.floor(s); };
   // Schatten von Huegeln, Wald und Haengen: je Zelle ein Strahl zur Sonne (Nordwest, 26 Grad hoch), einmal beim Laden
   const shade = new Float32Array(W * H).fill(1);
-  {
+  if (shadeFile && shadeFile.length === W * H) {
+    for (let i = 0; i < W * H; i++) shade[i] = shadeFile[i] / 255;
+  } else {
     const surfaceAt = new Float32Array(W * H);
     for (let i = 0; i < W * H; i++) surfaceAt[i] = Math.max(0, z[i]) + canopy[i];
     const dx = -Math.SQRT1_2, dy = Math.SQRT1_2, tilt = Math.tan(26 * Math.PI / 180);

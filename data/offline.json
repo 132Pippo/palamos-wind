@@ -1,7 +1,7 @@
 {
  "app": {
   "./": "",
-  "app.js": "580e1eee165a",
+  "app.js": "df33e677d330",
   "areas.js": "1959c0e6a474",
   "briefing.js": "0a7e03062fe3",
   "course.js": "789763656bbf",
@@ -33,7 +33,7 @@
   "vendor/three.core.js": "1d4701bd2f23",
   "vendor/three.module.js": "f7cfa843487e",
   "wetter.js": "cf4a82cc23ca",
-  "wind.js": "31147d7e92f6",
+  "wind.js": "354b02a34f1e",
   "windfarben.js": "275f33858856"
  },
  "sites": {
@@ -42,6 +42,7 @@
    "data/aarhus/canopy.bin": "f06e7414ebb6",
    "data/aarhus/current.json": "cce962e2b99d",
    "data/aarhus/meta.json": "b65f220776ab",
+   "data/aarhus/shade.bin": "947148ea4d2d",
    "data/aarhus/source.bin": "72f5248f284d",
    "data/aarhus/terrain.bin": "4c9c1c204ee1"
   },
@@ -49,6 +50,7 @@
    "data/douarnenez/buildings.json": "cc6f275033ac",
    "data/douarnenez/canopy.bin": "1d9660c792fd",
    "data/douarnenez/meta.json": "b662fdb7e3b4",
+   "data/douarnenez/shade.bin": "48e13e109296",
    "data/douarnenez/source.bin": "2a374b2bb379",
    "data/douarnenez/terrain.bin": "bb42ef288a93"
   },
@@ -76,6 +78,7 @@
    "data/duemmer/ortho.jpg": "4f696b82d9f6",
    "data/duemmer/rivers.json": "d7c74a3ec0aa",
    "data/duemmer/roads.json": "9c58d9bb48b2",
+   "data/duemmer/shade.bin": "328510bcc526",
    "data/duemmer/source.bin": "cabcd75c5073",
    "data/duemmer/terrain.bin": "82d48298f2d2"
   },
@@ -118,6 +121,7 @@
    "data/palamos/current_3375.bin": "f5d181c514c7",
    "data/palamos/meta.json": "0311f992bc40",
    "data/palamos/places.json": "e2e2c2638ec1",
+   "data/palamos/shade.bin": "4ec89ae834ce",
    "data/palamos/source.bin": "5dbdc0371ae2",
    "data/palamos/terrain.bin": "afa2c6c74c12"
   },
@@ -126,6 +130,7 @@
    "data/raa/canopy.bin": "e139a98bc33f",
    "data/raa/current.json": "2d8ef50e49de",
    "data/raa/meta.json": "1a2502df180c",
+   "data/raa/shade.bin": "760b6fbfb716",
    "data/raa/source.bin": "d051bc51889e",
    "data/raa/terrain.bin": "4bf9f48f27f5"
   },
@@ -136,6 +141,7 @@
    "data/rantzausminde/current_0900.bin": "5b2b9b3e8f45",
    "data/rantzausminde/current_2700.bin": "93328abc8b8f",
    "data/rantzausminde/meta.json": "95dd387f7be0",
+   "data/rantzausminde/shade.bin": "881edcccc4e0",
    "data/rantzausminde/source.bin": "bf7b1d4bb252",
    "data/rantzausminde/terrain.bin": "bc1302e608ca"
   },
@@ -162,6 +168,7 @@
    "data/sorpesee/meta.json": "a5ce025e0ac6",
    "data/sorpesee/ortho.jpg": "776bbd748360",
    "data/sorpesee/roads.json": "b8d9364720c7",
+   "data/sorpesee/shade.bin": "cfa7bd8f92b8",
    "data/sorpesee/source.bin": "e4f42429f992",
    "data/sorpesee/terrain.bin": "1489abf2b9ee"
   },
@@ -171,6 +178,7 @@
    "data/steinhude/meta.json": "33c17704ed74",
    "data/steinhude/ortho.jpg": "110de1b86e83",
    "data/steinhude/roads.json": "5f1fcef60777",
+   "data/steinhude/shade.bin": "f5d83b4b4e0f",
    "data/steinhude/source.bin": "e30a631cf336",
    "data/steinhude/terrain.bin": "44a7a6335046"
   },
@@ -181,6 +189,7 @@
    "data/torbole/cfd_200.bin": "337dc689056e",
    "data/torbole/cfd_200_ti.bin": "e69e4c6adee8",
    "data/torbole/meta.json": "567228b002e1",
+   "data/torbole/shade.bin": "735de1ad9e55",
    "data/torbole/source.bin": "a2c544c36aed",
    "data/torbole/terrain.bin": "c309e4319167"
   },
@@ -215,6 +224,7 @@
    "data/warnemuende/meta.json": "fc5dd0148c25",
    "data/warnemuende/ortho.jpg": "bd279100be58",
    "data/warnemuende/roads.json": "d8b7c5b32ec0",
+   "data/warnemuende/shade.bin": "9ddc28c66476",
    "data/warnemuende/source.bin": "434a161dbb6c",
    "data/warnemuende/terrain.bin": "bd535d9e3dc4"
   },
@@ -239,6 +249,7 @@
    "data/zwischenahn/meta.json": "159de6dd09b4",
    "data/zwischenahn/ortho.jpg": "40c9f80490f2",
    "data/zwischenahn/roads.json": "a71fd8a8353e",
+   "data/zwischenahn/shade.bin": "3e31616b348e",
    "data/zwischenahn/source.bin": "98e18feff782",
    "data/zwischenahn/terrain.bin": "4d7ff02299a8"
   }
