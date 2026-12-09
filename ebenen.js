@@ -17,6 +17,8 @@ const LAYERS = [
   { label: 'Bahn', on: () => $('rShow').checked, show: () => true, toggle: () => $('rShow').click() },
   { label: 'Risikozonen', on: () => $('rShow').checked && $('rZones').checked, show: () => true,
     toggle: () => { if (!$('rShow').checked) { $('rShow').click(); if ($('rZones').checked) return; } $('rZones').click(); } },
+  { label: 'Luftbild', on: () => $('sat').checked, show: () => available($('sat')), toggle: () => $('sat').click() },
+  { label: 'Straßen', on: () => $('roads').checked, show: () => available($('roads')), toggle: () => $('roads').click() },
   { label: 'Gebiete', on: () => $('areas').checked, show: () => available($('areas')), toggle: () => $('areas').click() },
 ];
 

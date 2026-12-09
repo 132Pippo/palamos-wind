@@ -5,6 +5,7 @@ import { initCurrent } from './current.js';
 import { initCourse } from './course.js';
 import { initAreas } from './areas.js';
 import { initRivers } from './fluesse.js';
+import { initRoads } from './strassen.js';
 import { initGestures } from './gesten.js';
 import { initStation } from './stationmarke.js';
 import { initRevierwahl } from './revierwahl.js';
@@ -26,6 +27,21 @@ const LAND_LAKE = [[0, '#c5d29a'], [10, '#b1c183'], [50, '#a2a877'], [150, '#8f8
 const LAKE_COLOR = '#5f9fc7';
 // Gebirge: gruene Taeler, braune Haenge, grauer Fels, oben hell
 const LAND_ALP = [[0, '#b9c78f'], [150, '#94a870'], [600, '#8a8a62'], [1100, '#93856a'], [1600, '#a8a29a'], [2200, '#e6e4e0']];
+
+// Himmel: oben kraeftiger blau, zum Horizont hin heller und dunstig
+function skyTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2; canvas.height = 256;
+  const g = canvas.getContext('2d'), gradient = g.createLinearGradient(0, 0, 0, 256);
+  gradient.addColorStop(0, '#7fa9d3');
+  gradient.addColorStop(0.55, '#b9d3e8');
+  gradient.addColorStop(1, '#e4edf3');
+  g.fillStyle = gradient;
+  g.fillRect(0, 0, 2, 256);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
 
 function ramp(stops, v) {
   if (v <= stops[0][0]) return new THREE.Color(stops[0][1]);
@@ -74,7 +90,7 @@ async function main() {
   renderer.setSize(innerWidth, innerHeight);
   document.body.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#cfe0ee');
+  scene.background = skyTexture();
   const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 5, 100000);
   camera.up.set(0, 0, 1);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -91,9 +107,9 @@ async function main() {
   // Pfeiltasten in Reglern und Auswahllisten sollen nicht zusaetzlich die Karte verschieben
   document.querySelectorAll('.panel').forEach((el) => el.addEventListener('keydown', (e) => e.stopPropagation()));
   addEventListener('contextmenu', (e) => e.preventDefault());
-  scene.add(new THREE.HemisphereLight('#ffffff', '#6b6455', 1.6));
-  const sun = new THREE.DirectionalLight('#ffffff', 1.8);
-  sun.position.set(-1, 1, 1.2); // Licht aus Nordwest, wie bei Karten ueblich
+  scene.add(new THREE.HemisphereLight('#f4f8ff', '#6b6455', 1.05));
+  const sun = new THREE.DirectionalLight('#fff4e2', 2.5);
+  sun.position.set(-1, 1, 0.75); // Licht aus Nordwest, tief genug fuer Relief
   scene.add(sun);
 
   // Alles, was ueberhoeht wird, haengt an dieser Gruppe
@@ -115,17 +131,37 @@ async function main() {
   geo.setAttribute('elev', new THREE.BufferAttribute(elev, 1));
   geo.setAttribute('coarse', new THREE.BufferAttribute(coarse, 1));
 
-  const uniforms = { uContours: { value: meta.hasDepth ? 1 : 0 }, uQuality: { value: 0 } };
+  const band = Math.min(sizeX, sizeY) * 0.11;   // Breite des Randes, der in den Dunst uebergeht
+  const uniforms = { uContours: { value: meta.hasDepth ? 1 : 0 }, uQuality: { value: 0 }, uTime: { value: 0 },
+    uSat: { value: null }, uSatMix: { value: 0 }, uHalf: { value: new THREE.Vector2(sizeX / 2, sizeY / 2) }, uBand: { value: band }, uSky: { value: new THREE.Color('#dfe9f1') } };
+  const open = new Float32Array(W * H);
+  geo.setAttribute('open', new THREE.BufferAttribute(open, 1));
   if (!meta.hasDepth) { // See ohne Tiefendaten: keine Tiefenlinien, keine Datenguete-Markierung
     for (const id of ['contours', 'quality']) $(id).closest('label').hidden = true;
   }
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = 'attribute float elev; attribute float coarse; varying float vElev; varying float vCoarse;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vElev = elev; vCoarse = coarse;');
-    shader.fragmentShader = 'uniform float uContours; uniform float uQuality; varying float vElev; varying float vCoarse;\n' +
+    shader.vertexShader = 'attribute float elev; attribute float coarse; attribute float open; varying float vElev; varying float vCoarse; varying float vOpen; varying vec2 vXY; varying vec2 vUvS;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vElev = elev; vCoarse = coarse; vOpen = open; vXY = position.xy; vUvS = uv;');
+    shader.fragmentShader = 'uniform float uContours; uniform float uQuality; uniform float uTime; uniform vec2 uHalf; uniform float uBand; uniform vec3 uSky; uniform sampler2D uSat; uniform float uSatMix; varying vec2 vUvS; varying float vElev; varying float vCoarse; varying float vOpen; varying vec2 vXY;\n' +
+      'float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' +
+      'float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n' +
+      '  return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y); }\n' +
       shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        if (vOpen > 0.5) {   // Wiesen und Felder: grosse und kleine Flecken, dazu leichte Streifen wie Pflugspuren
+          float blotch = vnoise(vXY * 0.004) * 0.6 + vnoise(vXY * 0.02) * 0.4;
+          float field = step(0.62, vnoise(vXY * 0.0016 + 7.0));
+          diffuseColor.rgb *= 0.9 + 0.2 * blotch;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.07, 1.04, 0.86), field * 0.4);
+          diffuseColor.rgb *= 1.0 - field * 0.05 * step(0.5, fract(vXY.x * 0.03 + vXY.y * 0.012));
+        }
+        if (vElev < 0.0 && vElev > -400.0) {   // Wasser: feine Wellen und etwas Glanz
+          float w1 = sin(vXY.x * 0.045 + uTime * 0.9 + sin(vXY.y * 0.021) * 2.0) * sin(vXY.y * 0.06 - uTime * 0.7);
+          float w2 = sin(vXY.x * 0.11 - uTime * 1.3) * sin(vXY.y * 0.095 + uTime * 1.1);
+          diffuseColor.rgb *= 1.0 + 0.045 * w1 + 0.025 * w2;
+          diffuseColor.rgb += vec3(0.16) * pow(max(0.0, w1 * 0.7 + w2 * 0.3), 6.0);
+        }
         if (vElev < -0.5 && uContours > 0.5) {
           float f = vElev / 5.0;
           float line = 1.0 - smoothstep(0.0, 1.2, abs(fract(f - 0.5) - 0.5) / max(fwidth(f), 1e-5));
@@ -134,45 +170,150 @@ async function main() {
         if (uQuality > 0.5 && vCoarse > 0.5) {
           float stripe = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 10.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.35, 0.05), 0.25 + 0.35 * stripe);
-        }`);
+        }
+        if (uSatMix > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uSat, vUvS).rgb * 1.12, uSatMix);   // Luftbild ersetzt die Farben`).replace('#include <dithering_fragment>', `
+        float edge = min(uHalf.x - abs(vXY.x), uHalf.y - abs(vXY.y));
+        float haze = 1.0 - smoothstep(0.0, uBand, edge);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky, haze * haze * 0.96);
+        #include <dithering_fragment>`);
   };
   world.add(new THREE.Mesh(geo, material));
   const terrain = world.children[0];
 
+  // Siedlungsflaechen aus den Gebaeuden: Zellen in der Naehe eines Hauses
+  const urban = new Uint8Array(W * H);
+  {
+    const reach = Math.max(1, Math.round(14 / res));
+    for (const { p } of buildings) {
+      let sx = 0, sy = 0;
+      for (const [x, y] of p) { sx += x; sy += y; }
+      const col = Math.round(sx / p.length / res + (W - 1) / 2), row = Math.round((H - 1) / 2 - sy / p.length / res);
+      for (let r = row - reach; r <= row + reach; r++) {
+        for (let c = col - reach; c <= col + reach; c++) if (r >= 0 && c >= 0 && r < H && c < W) urban[r * W + c] = 1;
+      }
+    }
+  }
+  const rnd = (i) => { const s = Math.sin(i * 12.9898) * 43758.5453; return s - Math.floor(s); };
+  // Schatten von Huegeln, Wald und Haengen: je Zelle ein Strahl zur Sonne (Nordwest, 26 Grad hoch), einmal beim Laden
+  const shade = new Float32Array(W * H).fill(1);
+  {
+    const surfaceAt = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) surfaceAt[i] = Math.max(0, z[i]) + canopy[i];
+    const dx = -Math.SQRT1_2, dy = Math.SQRT1_2, tilt = Math.tan(26 * Math.PI / 180);
+    const stepM = Math.max(res, 10), steps = Math.min(40, Math.round(450 / stepM));
+    for (let r = 0; r < H; r++) {
+      for (let c = 0; c < W; c++) {
+        const i = r * W + c, h0 = surfaceAt[i];
+        let worst = 0;
+        for (let s = 1; s <= steps; s++) {
+          const d = s * stepM;
+          const cc = Math.round(c + dx * d / res), rr = Math.round(r - dy * d / res);
+          if (cc < 0 || rr < 0 || cc >= W || rr >= H) break;
+          const over = surfaceAt[rr * W + cc] - (h0 + d * tilt);
+          if (over > worst) worst = over;
+        }
+        shade[i] = 1 - 0.42 * Math.min(1, worst / 5);
+      }
+    }
+  }
+  const SHORE = new THREE.Color('#b9b57f'), TOWN = new THREE.Color('#c8c1b4');
+  const FOREST = [new THREE.Color('#7f9b55'), new THREE.Color('#4a7a3f'), new THREE.Color('#2f5a37')];
   function applySurface(withCanopy) {
     for (let i = 0; i < W * H; i++) {
       const h = z[i], veg = withCanopy ? canopy[i] : 0;
       pos.setZ(i, h + veg);
       const c = h < 0 ? (meta.hasDepth ? ramp(DEPTH, -h) : new THREE.Color(LAKE_COLOR))
         : ramp(meta.zmax > 600 ? LAND_ALP : meta.waterKind === 'lake' ? LAND_LAKE : LAND, h);
-      if (veg > 1.5) c.lerp(green, Math.min(0.9, 0.45 + veg / 25));
+      let isOpen = 0;
+      if (h >= 0) {
+        if (veg > 1.5) {   // Wald und Gebuesch: nach Hoehe von hell nach dunkel, je Zelle etwas anders
+          const f = Math.min(1, (veg - 1.5) / 18) * 2;
+          const forest = f < 1 ? FOREST[0].clone().lerp(FOREST[1], f) : FOREST[1].clone().lerp(FOREST[2], f - 1);
+          forest.multiplyScalar(0.88 + 0.24 * rnd(i));
+          c.lerp(forest, 0.92);
+        } else {
+          if (urban[i]) c.lerp(TOWN, 0.55);
+          else {
+            isOpen = 1;
+            if (meta.waterKind === 'lake' && h < 0.7) { c.lerp(SHORE, 0.65 * (1 - h / 0.7)); isOpen = 0; }   // Schilf- und Sandsaum am Ufer
+          }
+        }
+      }
+      open[i] = isOpen;
+      if (h >= 0) c.multiplyScalar(shade[i]);
       c.toArray(colors, i * 3);
     }
+    geo.attributes.open.needsUpdate = true;
+    treeMesh.visible = withCanopy;
     pos.needsUpdate = true;
     geo.attributes.color.needsUpdate = true;
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
   }
+  // Baeume: kleine Kegel auf den bewachsenen Zellen, ueber die geschlossene Kronenflaeche hinaus
+  const treeSpots = [];
+  {
+    let stride = Math.max(1, Math.round(34 / res));
+    const count = () => { let n = 0; for (let r = 0; r < H; r += stride) for (let c = 0; c < W; c += stride) if (canopy[r * W + c] > 3 && z[r * W + c] >= 0) n++; return n; };
+    while (count() > 16000) stride++;
+    for (let r = 0; r < H; r += stride) {
+      for (let c = 0; c < W; c += stride) {
+        const i = r * W + c, veg = canopy[i];
+        if (veg <= 3 || z[i] < 0) continue;
+        if (Math.abs((c - (W - 1) / 2) * res) > sizeX / 2 - band * 0.9 || Math.abs(((H - 1) / 2 - r) * res) > sizeY / 2 - band * 0.9) continue;
+        const jx = (rnd(i * 3.1) - 0.5) * stride * res, jy = (rnd(i * 5.7) - 0.5) * stride * res;
+        treeSpots.push({ x: (c - (W - 1) / 2) * res + jx, y: ((H - 1) / 2 - r) * res + jy, base: z[i] + veg, veg, k: rnd(i * 7.3) });
+      }
+    }
+  }
+  const cone = new THREE.ConeGeometry(1, 1, 6);
+  cone.rotateX(Math.PI / 2);
+  cone.translate(0, 0, 0.5);
+  const treeMesh = new THREE.InstancedMesh(cone, new THREE.MeshLambertMaterial({ flatShading: true }), Math.max(1, treeSpots.length));
+  {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), t = new THREE.Vector3();
+    const col = new THREE.Color();
+    treeSpots.forEach((tr, n) => {
+      const height = Math.min(20, 4 + tr.veg * 0.45), width = Math.max(3, height * (0.2 + 0.1 * tr.k));
+      t.set(tr.x, tr.y, tr.base - height * 0.55);
+      s.set(width, width, height);
+      m.compose(t, q, s);
+      treeMesh.setMatrixAt(n, m);
+      col.set(tr.k < 0.35 ? '#2d5233' : tr.k < 0.75 ? '#3f6e3b' : '#5c8346').multiplyScalar(0.85 + 0.3 * rnd(n));
+      treeMesh.setColorAt(n, col);
+    });
+    treeMesh.count = treeSpots.length;
+    treeMesh.instanceMatrix.needsUpdate = true;
+    if (treeMesh.instanceColor) treeMesh.instanceColor.needsUpdate = true;
+  }
+  world.add(treeMesh);
   applySurface(true);
 
-  // Gebaeude als Prismen in einem gemeinsamen Netz
-  const verts = [];
+  // Gebaeude als Prismen in einem gemeinsamen Netz: helle Waende, Daecher in Ziegel- und Grautoenen
+  const verts = [], vcols = [];
+  const ROOF = ['#a8503c', '#8e4a3b', '#6f6c6e', '#7d6c60', '#b36a4a', '#5f5a5c'].map((c) => new THREE.Color(c));
+  const WALL = ['#ece6dc', '#e3dccf', '#f0ebe3'].map((c) => new THREE.Color(c));
+  let nb = 0;
   for (const { p, base, h } of buildings) {
+    if (Math.abs(p[0][0]) > sizeX / 2 - band * 0.9 || Math.abs(p[0][1]) > sizeY / 2 - band * 0.9) continue;
     const ring = p.map(([x, y]) => new THREE.Vector2(x, y));
     if (THREE.ShapeUtils.isClockWise(ring)) ring.reverse();
     const top = base + h;
+    const roof = ROOF[Math.floor(rnd(++nb) * ROOF.length)], wall = WALL[Math.floor(rnd(nb * 2.3) * WALL.length)];
     for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(ring, [])) {
-      for (const k of [a, b, c]) verts.push(ring[k].x, ring[k].y, top);
+      for (const k of [a, b, c]) { verts.push(ring[k].x, ring[k].y, top); vcols.push(roof.r, roof.g, roof.b); }
     }
     ring.forEach((a, i) => {
       const b = ring[(i + 1) % ring.length];
       verts.push(a.x, a.y, base, b.x, b.y, base, b.x, b.y, top, a.x, a.y, base, b.x, b.y, top, a.x, a.y, top);
+      for (let k = 0; k < 6; k++) vcols.push(wall.r, wall.g, wall.b);
     });
   }
   const bGeo = new THREE.BufferGeometry();
   bGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  bGeo.setAttribute('color', new THREE.Float32BufferAttribute(vcols, 3));
   bGeo.computeVertexNormals();
-  const houses = new THREE.Mesh(bGeo, new THREE.MeshLambertMaterial({ color: '#d9d2cc', side: THREE.DoubleSide, flatShading: true }));
+  const houses = new THREE.Mesh(bGeo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true }));
   world.add(houses);
 
   const water = new THREE.Mesh(new THREE.PlaneGeometry(sizeX, sizeY),
@@ -187,8 +328,31 @@ async function main() {
   $('contours').onchange = (e) => { uniforms.uContours.value = +e.target.checked; };
   $('quality').onchange = (e) => { uniforms.uQuality.value = +e.target.checked; };
   $('water').onchange = (e) => { water.visible = e.target.checked; };
-  $('buildings').onchange = (e) => { houses.visible = e.target.checked; };
-  $('canopy').onchange = (e) => applySurface(e.target.checked);
+  $('buildings').onchange = (e) => { houses.visible = e.target.checked && !uniforms.uSatMix.value; };
+  // Mit Luftbild liegt das Foto auf dem glatten Gelaende: Baumhoehen wuerden es zu Zacken ziehen
+  const refresh = () => {
+    const sat = uniforms.uSatMix.value > 0;
+    applySurface($('canopy').checked && !sat);
+    treeMesh.visible = $('canopy').checked && !sat;
+    houses.visible = $('buildings').checked && !sat;      // im Foto sind Haeuser und Strassen schon zu sehen
+    const roads = $('roads');
+    if (!roads.closest('label').hidden && roads.checked === sat) { roads.checked = !sat; roads.dispatchEvent(new Event('change')); }
+  };
+  $('canopy').onchange = refresh;
+  // Luftbild (scripts/14_luftbild.py): nur wo vorhanden
+  {
+    const box = $('sat'), label = box.closest('label');
+    label.hidden = true;
+    new THREE.TextureLoader().load(`${base}ortho.jpg`, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      uniforms.uSat.value = tex;
+      label.hidden = false;
+      const apply = () => { uniforms.uSatMix.value = +box.checked; refresh(); };
+      box.onchange = apply;
+      apply();
+    }, undefined, () => {});
+  }
 
   // Dreh- und Schiebepunkt auf das Gelaende legen, auf das man gerade schaut. Sonst richtet sich das Tempo
   // beim Verschieben nach einem Punkt in der Kartenmitte, und herangezoomt kommt man kaum vom Fleck.
@@ -213,6 +377,7 @@ async function main() {
   controls.addEventListener('start', anchor);
   controls.addEventListener('end', anchor);
 
+  scene.fog = new THREE.Fog('#dce8f1', Math.max(sizeX, sizeY) * 3, Math.max(sizeX, sizeY) * 9);   // fernes Land verschwimmt im Dunst
   const view = (top) => {
     controls.target.set(0, 0, 0);
     const d = Math.max(sizeX / Math.max(camera.aspect, 0.95), sizeY) * 1.45; // im Hochformat Raender anschneiden
@@ -280,6 +445,7 @@ async function main() {
   fitView();
   initAreas({ scene, meta, site });
   initRivers({ world, site }).catch((e) => console.error(e));
+  initRoads({ world, site, meta, checkbox: $('roads') }).catch((e) => console.error(e));
   initStation({ scene, world, meta, z, site }).catch((e) => console.error(e));
   initLayers();
   let course = null;
@@ -343,6 +509,7 @@ async function main() {
     renderer.setSize(innerWidth, innerHeight);
   });
   renderer.setAnimationLoop(() => {
+    uniforms.uTime.value = performance.now() / 1000;
     controls.update();
     camera.position.z = Math.max(camera.position.z, groundAt(camera.position.x, camera.position.y) + 40); // nicht in Berge hinein
     $('needle').setAttribute('transform', `rotate(${controls.getAzimuthalAngle() * 180 / Math.PI})`);

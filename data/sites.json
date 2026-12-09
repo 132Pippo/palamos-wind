@@ -160,7 +160,8 @@
     }
    ],
    "attribution": [
-    "Gelände und Oberfläche: © GeoBasis-DE/LGLN 2016–2017 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), Daten geändert."
+    "Gelände und Oberfläche: © GeoBasis-DE/LGLN 2016–2017 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), Daten geändert.",
+    "Luftbild: © GeoBasis-DE/LGLN, DOP20 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "lake",
    "hasDepth": false,
