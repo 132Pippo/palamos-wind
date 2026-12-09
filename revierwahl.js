@@ -53,5 +53,6 @@ export function initRevierwahl(container, sites, current, go) {
   }
   button.onclick = () => { fill(); dialog.showModal(); };
   dialog.onclick = (e) => { if (e.target === dialog) dialog.close(); };
+  document.getElementById('rwVorab')?.remove();      // der Platzhalter aus der Seite weicht dem echten Knopf
   container.appendChild(button);
 }

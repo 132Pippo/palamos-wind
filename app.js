@@ -67,13 +67,14 @@ function chooseSite(sites) {
 async function main() {
   const { sites } = await (await fetch('data/sites.json', { cache: 'no-cache' })).json();
   const site = chooseSite(sites);
+  try { localStorage.setItem('revierNamen', JSON.stringify(Object.fromEntries(sites.map((s) => [s.id, s.name])))); } catch { /* egal */ }
   base = `data/${site.id}/`;
   keepOffline(site.id);
   // Dateien schon jetzt anfordern: sie laden dann waehrend die Seite rechnet, nicht erst danach
   for (const f of ['roads.json', 'rivers.json']) fetch(`${base}${f}`, { cache: 'no-cache' }).catch(() => {});
   let wishSat = false;
   try { wishSat = localStorage.getItem('luftbild') === '1'; } catch { /* aus */ }
-  if (wishSat) fetch(`${base}ortho.jpg`).catch(() => {});
+  if (wishSat) fetch(`${base}ortho.webp`).catch(() => {});
   initRevierwahl($('siteButtons'), sites, site, (s) => {
     try { localStorage.setItem('revier', s.id); } catch { /* egal */ }
     saveView();
@@ -91,10 +92,15 @@ async function main() {
   const meta = await (await fetch(`${base}meta.json`)).json();
   preloadCfd(site.id);          // Windrichtungen der Gelaenderechnung schon waehrend der Rechnung laden
   const [z, canopy, source, buildings, shadeFile] = await Promise.all([
-    bin('terrain.bin', Float32Array), bin('canopy.bin', Float32Array), bin('source.bin', Uint8Array),
+    // Gelaende und Kronen liegen als ganze Zahlen vor (scripts/16_ganzzahlen.py); ohne diese Dateien die Fliesskomma-Fassung
+    meta.zscale ? bin('terrain.q.bin', Int16Array).then((q) => Float32Array.from(q, (v) => v * meta.zscale)) : bin('terrain.bin', Float32Array),
+    meta.cscale ? bin('canopy.q.bin', Uint8Array).then((q) => Float32Array.from(q, (v) => v * meta.cscale)) : bin('canopy.bin', Float32Array),
+    bin('source.bin', Uint8Array),
     (await fetch(`${base}buildings.json`)).json(),
     bin('shade.bin', Uint8Array).catch(() => null),      // vorberechnet mit scripts/15_schatten.py
   ]);
+  // Erst die Seite zeichnen lassen (Revierknopf, Ladehinweis), dann die lange Rechnung. Hoechstens kurz warten, falls der Tab im Hintergrund ist.
+  await Promise.race([new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))), new Promise((r) => setTimeout(r, 150))]);
   const { width: W, height: H, res } = meta;
   const sizeX = (W - 1) * res, sizeY = (H - 1) * res;
 
@@ -178,7 +184,7 @@ async function main() {
           float stripe = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 10.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.35, 0.05), 0.25 + 0.35 * stripe);
         }
-        if (uSatMix > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uSat, vUvS).rgb * 1.12, uSatMix);   // Luftbild ersetzt die Farben`);
+        if (uSatMix > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uSat, vUvS).rgb * 1.12, uSatMix * texture2D(uSat, vUvS).a);   // Luftbild ersetzt die Farben`);
   };
   world.add(new THREE.Mesh(geo, material));
   const terrain = world.children[0];
@@ -396,7 +402,8 @@ async function main() {
   {
     const box = $('sat'), label = box.closest('label');
     label.hidden = true;
-    const loadSat = () => new THREE.TextureLoader().load(`${base}ortho.jpg`, (tex) => {
+    // WebP (scripts/14_luftbild.py), aeltere Staende haben noch JPEG
+    const loadSat = (file = 'ortho.webp') => new THREE.TextureLoader().load(`${base}${file}`, (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
       uniforms.uSat.value = tex;
@@ -405,7 +412,7 @@ async function main() {
       try { box.checked = localStorage.getItem('luftbild') === '1'; } catch { /* ohne Speicher aus */ }
       box.onchange = () => { try { localStorage.setItem('luftbild', box.checked ? '1' : '0'); } catch { /* egal */ } apply(); };
       apply();
-    }, undefined, () => {});
+    }, undefined, () => { if (file === 'ortho.webp') loadSat('ortho.jpg'); });
     if (wishSat) loadSat(); else setTimeout(loadSat, 4000);   // ohne Wunsch erst nach dem Start im Hintergrund, spart Daten und Zeit
   }
 
@@ -602,9 +609,11 @@ async function main() {
     renderer.render(scene, camera);
   });
   window.revier = { meta, camera, controls }; // zum Pruefen in der Konsole
+  requestAnimationFrame(() => $('lade')?.remove());
 }
 
 main().catch((err) => {
+  $('lade')?.remove();
   $('wHead').textContent = 'Fehler beim Laden';
   $('info').textContent = err.message;
   console.error(err);

@@ -506,7 +506,8 @@
    "attribution": [
     "Gelände (grob, 30 m): Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die EU und ESA; Daten geändert.",
     "Seefläche, Wald, Flüsse: © OpenStreetMap-Mitwirkende (ODbL).",
-    "Messwerte: <a href=\"https://www.meteotrentino.it\" target=\"_blank\" rel=\"noopener\">Meteotrentino</a>, Provinz Trient (CC BY 4.0)."
+    "Messwerte: <a href=\"https://www.meteotrentino.it\" target=\"_blank\" rel=\"noopener\">Meteotrentino</a>, Provinz Trient (CC BY 4.0).",
+    "Luftbild: © Provincia autonoma di Trento, Ufficio Sistemi Informativi – Servizio Geologico, Ortofoto Digitale 2015 - PAT (<a href=\"https://creativecommons.org/licenses/by/2.5/it/\" target=\"_blank\" rel=\"noopener\">CC BY 2.5 IT</a>), verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL)."
    ],
    "waterKind": "lake",
    "hasDepth": false,

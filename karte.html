@@ -32,6 +32,9 @@
   /* ------------------------------------------------ Leiste (Laptop) bzw. Blatt (Handy) */
   #dock { position: fixed; left: 12px; top: 12px; bottom: 12px; width: 340px; display: flex; flex-direction: column; background: rgba(255,255,255,.96); border-radius: 14px; box-shadow: 0 4px 18px rgba(0,0,0,.2); }
   #grip { display: none; }
+  /* Revierknopf von Anfang an da (gleicher Platz und Aussehen wie der echte); der echte ersetzt ihn, sobald die Revierliste geladen ist */
+  .rw-vorab { font: inherit; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 14px; border-radius: 9px; border: 1px solid #16232e; background: #16232e; color: #fff; white-space: nowrap; opacity: 1; }
+  #lade { left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 3; font-weight: 600; pointer-events: none; }
   #siteButtons { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 0; }
   #siteButtons button { flex: 1; }
   .ansicht { order: 2; display: flex; border: 1px solid #16232e; border-radius: 9px; overflow: hidden; background: #fff; }
@@ -163,6 +166,7 @@
     html, body { color: #e4ecf2; }
     .panel, #dock, #timebar, #layers .liste, #wTip { background: rgba(17,24,31,.96); }
     button, select, input[type=number] { background: #1b252e; border-color: #ffffff33; }
+    .rw-vorab { background: #d6e3ee; border-color: #d6e3ee; color: #0a0f14; }
     button[aria-pressed=true], button.primary, .ansicht [aria-current] { background: #d6e3ee; color: #0a0f14; border-color: #d6e3ee; }
     .ansicht { background: #1b252e; border-color: #d6e3ee; }
     small, h2, th, .mnote, .step .unit { color: #94a5b4; }
@@ -194,7 +198,7 @@
 <body>
 <div id="dock" class="s-peek" data-view="wind">
   <button type="button" id="grip" aria-label="Menü größer oder kleiner"></button>
-  <div id="siteButtons" role="group" aria-label="Revier wählen"><nav class="ansicht" aria-label="Ansicht"><a id="home" href="./">Wetter</a><span aria-current="page">3D-Karte</span></nav></div>
+  <div id="siteButtons" role="group" aria-label="Revier wählen"><button type="button" id="rwVorab" class="rw-vorab" disabled>Revier <span aria-hidden="true">▾</span></button><script>try{var n=JSON.parse(localStorage.getItem("revierNamen")||"{}"),i=new URLSearchParams(location.search).get("site")||localStorage.getItem("revier");if(n[i])document.getElementById("rwVorab").firstChild.textContent=n[i]+" "}catch(e){}</script><nav class="ansicht" aria-label="Ansicht"><a id="home" href="./">Wetter</a><span aria-current="page">3D-Karte</span></nav></div>
   <nav id="tabs">
     <button type="button" data-tab="wind" aria-pressed="true">Wind</button>
     <button type="button" data-tab="current" id="tabCurrent" aria-pressed="false" hidden>Strömung</button>
@@ -334,6 +338,7 @@
   </div>
 </div>
 <div id="layers" role="group" aria-label="Ebenen auf der Karte"></div>
+<div class="panel" id="lade" role="status">Karte wird geladen …</div>
 <div class="panel" id="info"></div>
 <div id="wTip" hidden></div>
 <div class="panel" id="radarBadge" hidden></div>
