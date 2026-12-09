@@ -108,6 +108,7 @@
     #grip::before { content: ''; width: 44px; height: 5px; border-radius: 3px; background: #16232e40; }
     #body { order: 2; flex: none; padding: 0 14px 8px; }
     #dock.s-peek #body { height: 104px; overflow: hidden; }
+    #dock.s-peek #wStation, #dock.s-peek .wxWarn { display: none; }      /* im kleinen Blatt nichts mitten im Satz abschneiden */
     #dock.s-half #body { height: 40vh; height: 40dvh; }
     #dock.s-full #body { height: 66vh; height: 66dvh; }
     #timebar { position: static; transform: none; order: 3; width: auto; box-shadow: none; background: none; border-radius: 0; border-top: 1px solid #16232e1c; padding: 4px 14px 0; }
@@ -130,10 +131,25 @@
   #layers .liste button { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 42px; padding: 6px 10px; border: 0; background: none; color: inherit; font-weight: 400; }
   #layers .liste button::after { content: ''; width: 34px; height: 20px; border-radius: 10px; flex: none; background: radial-gradient(circle at 10px 10px, #fff 8px, #c5ced6 8.5px); }
   #layers .liste button[aria-checked=true]::after { background: radial-gradient(circle at 24px 10px, #fff 8px, #16232e 8.5px); }
+  #layers .liste { max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); overflow-y: auto; min-width: 230px; overscroll-behavior: contain; }
+  #layers .liste h3 { font-size: 11px; margin: 8px 10px 2px; color: #5a6a78; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  #layers .liste button { min-height: 38px; text-align: left; }
+  #layers .liste button small { display: block; line-height: 1.2; }
+  #dockToggle { position: fixed; left: 362px; top: 12px; z-index: 6; min-height: 32px; padding: 3px 10px; background: rgba(255,255,255,.96); box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+  /* Menue eingeklappt (Laptop): nur Zeitleiste und Karte */
+  body.zu #siteButtons, body.zu #tabs, body.zu #body { display: none; }
+  body.zu #dock { background: none; box-shadow: none; width: 0; pointer-events: none; }
+  body.zu #dockToggle { left: 12px; }
+  body.zu #timebar { pointer-events: auto; left: 50%; width: min(520px, calc(100% - 48px)); }
+  body.zu #windScale, body.zu #radarBadge, body.zu #moveBar { left: 50%; right: auto; transform: translateX(-50%); }
   .play { display: flex; align-items: center; gap: 8px; }
   .play button { min-height: 30px; width: 36px; padding: 0; flex: none; font-size: 12px; }
   @media (max-width: 700px) {
+    #dockToggle { display: none; }
+    #wDayChips button { min-height: 26px; }
+    #tabs button { min-height: 40px; }
     #layers { right: 8px; top: 60px; }
+    #layers .liste { max-height: calc(100dvh - 330px); }
     #info { top: 150px; left: 8px; right: auto; }
     #siteButtons { background: none; box-shadow: none; padding: 0; overflow: visible; }
     .ansicht > * { padding: 0 8px; font-size: 13px; }
@@ -163,6 +179,8 @@
     #wBoostNote { color: #ff9580 !important; }
     #compass circle { fill: #11181fee; }
     #layers .liste button::after { background: radial-gradient(circle at 10px 10px, #fff 8px, #4a5864 8.5px); }
+    #layers .liste h3 { color: #94a5b4; }
+    #dockToggle { background: rgba(17,24,31,.96); }
     #layers .liste button[aria-checked=true]::after { background: radial-gradient(circle at 24px 10px, #0a0f14 8px, #d6e3ee 8.5px); }
   }
   @media (prefers-color-scheme: dark) and (max-width: 700px) {
@@ -181,7 +199,7 @@
     <button type="button" data-tab="wind" aria-pressed="true">Wind</button>
     <button type="button" data-tab="current" id="tabCurrent" aria-pressed="false" hidden>Strömung</button>
     <button type="button" data-tab="course" aria-pressed="false">Bahn</button>
-    <button type="button" data-tab="map" aria-pressed="false">Karte</button>
+    <button type="button" data-tab="map" aria-pressed="false">Ansicht</button>
   </nav>
   <div id="timebar">
     <div id="wDayChips" role="group" aria-label="Tag"></div>
@@ -201,11 +219,13 @@
     <div id="wLocal"></div>
     <div id="wAgree"></div>
     <div><small id="wPlace"></small></div>
+    <details id="wMore"><summary>Modelle und Verlauf</summary>
     <table id="wTable"></table>
     <details><summary><small>ⓘ Über die Wettermodelle</small></summary><small id="wModels"></small></details>
     <label><select id="wDays"><option value="3">3 Tage</option><option value="7">7 Tage</option></select> Verlauf: oben kn, unten Richtung</label>
     <svg id="wChart"></svg>
-    <details open><summary>Darstellung auf der Karte</summary>
+    </details>
+    <details><summary>Darstellung auf der Karte</summary>
       <label>Stromlinien: <select id="wModel"></select></label>
       <label hidden>Ansicht: <select id="wMode"><option value="raw">reine Vorhersage</option><option value="terrain">Vorhersage + Gelände</option></select></label>
       <label hidden>Farbkarte: <select id="wMap"><option value="">keine</option><option value="speed">Windfarben (Knoten)</option><option value="turb">Windunruhe</option><option value="turn">Dreher</option><option value="factor">Gelände: mehr / weniger Wind</option></select></label>
@@ -298,12 +318,13 @@
     <div class="seg"><button type="button" id="top">Draufsicht</button><button type="button" id="persp">Schrägansicht</button></div>
     <label>Überhöhung: <b id="exVal"></b><input type="range" id="exag" min="1" max="10" step="0.5" value="4"></label>
     <label class="ebene"><input type="checkbox" id="wLines" checked> Wind-Stromlinien</label>
-    <label><input type="checkbox" id="contours" checked> Tiefenlinien (5 m)</label>
-    <label><input type="checkbox" id="water"> Wasseroberfläche</label>
-    <label><input type="checkbox" id="buildings" checked> Gebäude</label>
-    <label><input type="checkbox" id="roads" checked> Straßen und Bahn</label>
-    <label><input type="checkbox" id="sat"> Luftbild</label>
-    <label><input type="checkbox" id="canopy" checked> Bäume / Bewuchs</label>
+    <label class="ebene"><input type="checkbox" id="contours" checked> Tiefenlinien (5 m)</label>
+    <label class="ebene"><input type="checkbox" id="water"> Wasseroberfläche</label>
+    <label class="ebene"><input type="checkbox" id="buildings" checked> Gebäude</label>
+    <label class="ebene"><input type="checkbox" id="roads" checked> Straßen und Bahn</label>
+    <label class="ebene"><input type="checkbox" id="sat"> Luftbild</label>
+    <label class="ebene"><input type="checkbox" id="canopy" checked> Bäume / Bewuchs</label>
+    <p><small>Gebäude, Luftbild, Straßen, Bäume und weitere Schalter: Knopf <b>Ebenen</b> oben rechts auf der Karte.</small></p>
     <label><input type="checkbox" id="quality"> Grobe Tiefendaten markieren</label>
     <div id="legend"></div>
     <p><small>Links ziehen oder Pfeiltasten: verschieben · Mausrad gedrückt, rechts oder Umschalt + links ziehen: drehen und kippen · Rad drehen: zoomen · Klick: Werte ablesen.<br>Am Handy: ein Finger verschiebt, zwei Finger verdrehen dreht, auseinander oder zusammen zoomt, gemeinsam hoch oder runter kippt, antippen liest ab.<br><b>Nicht zur Navigation verwenden.</b> Private, ungeprüfte Modellrechnung ohne Gewähr.</small></p>

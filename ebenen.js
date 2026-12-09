@@ -10,17 +10,27 @@ const wind = (id) => () => {
   if (onCurrent()) { tab('wind').click(); if ($(id).checked) return; }
   $(id).click();
 };
+const check = (id, label, hint, group) => ({
+  label, hint, group,
+  on: () => $(id).checked, show: () => available($(id)), toggle: () => $(id).click(),
+});
+// Gruppen und Reihenfolge der Liste; "hint" steht klein unter dem Schalter
 const LAYERS = [
-  { label: 'Windlinien', on: () => $('wLines').checked && !onCurrent(), show: () => true, toggle: wind('wLines') },
-  { label: 'Windfarben', on: () => $('wColors').checked && !onCurrent(), show: () => true, toggle: wind('wColors') },
-  { label: 'Unruhe', on: () => $('wTurb').checked && !onCurrent(), show: () => available($('wTurb')), toggle: wind('wTurb') },
-  { label: 'Bahn', on: () => $('rShow').checked, show: () => true, toggle: () => $('rShow').click() },
-  { label: 'Risikozonen', on: () => $('rShow').checked && $('rZones').checked, show: () => true,
+  { group: 'Wind', label: 'Windlinien', hint: 'Stromlinien, wohin der Wind weht', on: () => $('wLines').checked && !onCurrent(), show: () => true, toggle: wind('wLines') },
+  { group: 'Wind', label: 'Windfarben', hint: 'Stärke in Knoten auf der Karte', on: () => $('wColors').checked && !onCurrent(), show: () => true, toggle: wind('wColors') },
+  { group: 'Wind', label: 'Unruhe', hint: 'Böigkeit durch Gelände', on: () => $('wTurb').checked && !onCurrent(), show: () => available($('wTurb')), toggle: wind('wTurb') },
+  { group: 'Regatta', label: 'Bahn', hint: 'Bahn und Marken zeigen', on: () => $('rShow').checked, show: () => true, toggle: () => $('rShow').click() },
+  { group: 'Regatta', label: 'Gebiete', hint: 'Bahngebiete des Reviers', on: () => $('areas').checked, show: () => available($('areas')), toggle: () => $('areas').click() },
+  { group: 'Regatta', label: 'Risikozonen', hint: 'im Spielfeld der Bahn', on: () => $('rShow').checked && $('rZones').checked, show: () => true,
     toggle: () => { if (!$('rShow').checked) { $('rShow').click(); if ($('rZones').checked) return; } $('rZones').click(); } },
-  { label: 'Luftbild', on: () => $('sat').checked, show: () => available($('sat')), toggle: () => $('sat').click() },
-  { label: 'Straßen', on: () => $('roads').checked, show: () => available($('roads')), toggle: () => $('roads').click() },
-  { label: 'Gebiete', on: () => $('areas').checked, show: () => available($('areas')), toggle: () => $('areas').click() },
+  { ...check('sat', 'Luftbild', 'Foto statt Farben, blendet Straßen und Flüsse aus', 'Gelände und Bild') },
+  { ...check('roads', 'Straßen', 'Straßen und Bahnlinien aus OpenStreetMap', 'Gelände und Bild') },
+  { ...check('buildings', 'Gebäude', 'Häuser als Körper', 'Gelände und Bild') },
+  { ...check('canopy', 'Bäume und Wald', 'Bewuchs mit Höhe', 'Gelände und Bild') },
+  { ...check('contours', 'Tiefenlinien', 'alle 5 m unter Wasser', 'Gelände und Bild') },
+  { ...check('water', 'Wasseroberfläche', 'durchscheinend über dem Grund', 'Gelände und Bild') },
 ];
+LAYERS.forEach((l) => { l.group ??= 'Gelände und Bild'; });
 
 export function initLayers() {
   const box = $('layers');
@@ -38,23 +48,48 @@ export function initLayers() {
   open(false);
   opener.onclick = () => { open(list.hidden); sync(); };
   addEventListener('pointerdown', (e) => { if (!box.contains(e.target)) open(false); }, true);   // Tipp daneben schliesst
-  const buttons = LAYERS.map((layer) => {
+
+  const heads = {}, buttons = [];
+  LAYERS.forEach((layer) => {
+    if (!heads[layer.group]) {
+      heads[layer.group] = document.createElement('h3');
+      heads[layer.group].textContent = layer.group;
+      list.appendChild(heads[layer.group]);
+    }
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('role', 'switch');
-    button.textContent = layer.label;
+    const text = document.createElement('span');
+    text.innerHTML = `${layer.label}<small>${layer.hint}</small>`;
+    button.appendChild(text);
     button.onclick = () => { layer.toggle(); sync(); };
     list.appendChild(button);
-    return button;
+    buttons.push(button);
   });
   function sync() {
     LAYERS.forEach((layer, i) => {
       buttons[i].hidden = !layer.show();
       buttons[i].setAttribute('aria-checked', String(!!layer.on()));
     });
+    Object.entries(heads).forEach(([group, h]) => {
+      h.hidden = !LAYERS.some((l, i) => l.group === group && !buttons[i].hidden);
+    });
   }
   sync();
   setInterval(sync, 500);          // die Schalter aendern sich auch aus den Reitern und beim Laden
+
+  // Menue links ein- und ausklappen (nur Laptop): die Karte bekommt die ganze Breite
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.id = 'dockToggle';
+  document.body.appendChild(toggle);
+  const setDock = (hidden) => {
+    document.body.classList.toggle('zu', hidden);
+    toggle.textContent = hidden ? '☰ Menü' : '◀';
+    toggle.setAttribute('aria-label', hidden ? 'Menü öffnen' : 'Menü einklappen');
+  };
+  setDock(false);
+  toggle.onclick = () => setDock(!document.body.classList.contains('zu'));
 
   // Abspielen: Stunde fuer Stunde durch die Vorhersage
   const play = $('wPlay'), slider = $('wSlider');
