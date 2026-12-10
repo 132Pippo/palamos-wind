@@ -195,7 +195,9 @@
   "torbole": {
    "data/torbole/buildings.json": "cf352da7cd5b",
    "data/torbole/canopy.q.bin": "eab4524a65b4",
-   "data/torbole/cfd.json": "57ca76b15f44",
+   "data/torbole/cfd.json": "f00b318f7e91",
+   "data/torbole/cfd_020.bin": "4b9317726045",
+   "data/torbole/cfd_020_ti.bin": "7c9e18241d13",
    "data/torbole/cfd_200.bin": "337dc689056e",
    "data/torbole/cfd_200_ti.bin": "e69e4c6adee8",
    "data/torbole/meta.json": "417224485c1e",
