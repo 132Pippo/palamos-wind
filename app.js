@@ -152,7 +152,7 @@ async function main() {
 
   const band = 0;   // frueher ein Rand, der in den Dunst uebergeht; abgeschafft, Baeume und Haeuser laufen bis zum Rand
   const uniforms = { uContours: { value: meta.hasDepth ? 1 : 0 }, uQuality: { value: 0 }, uTime: { value: 0 },
-    uSat: { value: null }, uSatMix: { value: 0 }, uHalf: { value: new THREE.Vector2(sizeX / 2, sizeY / 2) }, uBand: { value: band }, uSky: { value: new THREE.Color('#dfe9f1') } };
+    uSat: { value: null }, uSatMix: { value: 0 }, uWaterFlat: { value: 0 }, uHalf: { value: new THREE.Vector2(sizeX / 2, sizeY / 2) }, uBand: { value: band }, uSky: { value: new THREE.Color('#dfe9f1') } };
   const open = new Float32Array(W * H);
   geo.setAttribute('open', new THREE.BufferAttribute(open, 1));
   if (!meta.hasDepth) { // See ohne Tiefendaten: keine Tiefenlinien, keine Datenguete-Markierung
@@ -163,7 +163,7 @@ async function main() {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = 'attribute float elev; attribute float coarse; attribute float open; varying float vElev; varying float vCoarse; varying float vOpen; varying vec2 vXY; varying vec2 vUvS;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vElev = elev; vCoarse = coarse; vOpen = open; vXY = position.xy; vUvS = uv;');
-    shader.fragmentShader = 'uniform float uContours; uniform float uQuality; uniform float uTime; uniform vec2 uHalf; uniform float uBand; uniform vec3 uSky; uniform sampler2D uSat; uniform float uSatMix; varying vec2 vUvS; varying float vElev; varying float vCoarse; varying float vOpen; varying vec2 vXY;\n' +
+    shader.fragmentShader = 'uniform float uContours; uniform float uQuality; uniform float uTime; uniform vec2 uHalf; uniform float uBand; uniform vec3 uSky; uniform sampler2D uSat; uniform float uSatMix; uniform float uWaterFlat; varying vec2 vUvS; varying float vElev; varying float vCoarse; varying float vOpen; varying vec2 vXY;\n' +
       'float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' +
       'float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n' +
       '  return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y); }\n' +
@@ -184,7 +184,9 @@ async function main() {
           float stripe = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 10.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.35, 0.05), 0.25 + 0.35 * stripe);
         }
-        if (uSatMix > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uSat, vUvS).rgb * 1.12, uSatMix * texture2D(uSat, vUvS).a);   // Luftbild ersetzt die Farben`);
+        if (uSatMix > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uSat, vUvS).rgb * 1.12, uSatMix * texture2D(uSat, vUvS).a);   // Luftbild ersetzt die Farben
+        // Unter einer Windfarbflaeche ist das Wasser einheitlich hell: Luftbild, Tiefenfarben und Bildraender mischen sich sonst in die Farben
+        if (uWaterFlat > 0.5 && vElev < -0.5) diffuseColor.rgb = vec3(0.90, 0.93, 0.96);`);
   };
   world.add(new THREE.Mesh(geo, material));
   const terrain = world.children[0];
@@ -522,7 +524,7 @@ async function main() {
   initStation({ scene, world, meta, z, site }).catch((e) => console.error(e));
   initLayers();
   let course = null;
-  const windReady = initWind({ world, meta, z, canopy, site }).then((w) => { wind = w; wind.setVisible(layer === 'wind'); }).catch((e) => console.error(e));
+  const windReady = initWind({ world, meta, z, canopy, site, setWaterFlat: (on) => { uniforms.uWaterFlat.value = +on; } }).then((w) => { wind = w; wind.setVisible(layer === 'wind'); }).catch((e) => console.error(e));
   const currentReady = initCurrent({ world, meta, z, site }).then((c) => { current = c; $('tabCurrent').hidden = !c; }).catch((e) => console.error(e));
   const courseReady = initCourse({ scene, camera, dom: renderer.domElement, controls, meta, z, site, getWind: () => wind, getCurrent: () => current })
     .then(async (c) => {

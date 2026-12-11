@@ -620,6 +620,8 @@ export async function initWind(ctx) {
   $('wModels').innerHTML = modelBoxes(ctx.site.id, ctx.site.name, MODELS);
 
   let drawn = '';
+  // Wasser unter der Farbflaeche einheitlich machen (siehe uWaterFlat in app.js)
+  const flatWater = () => ctx.setWaterFlat?.(colorMap.mesh.visible && layer.visible);
   // Farbleiste auf der Karte, solange Windfarben (Flaeche oder Linien) oder Unruhe zu sehen sind
   const coloredLines = () => !mapKind && stream.mesh.visible && !(byTurn && terrainEffect().effect);
   function scale() {
@@ -670,6 +672,7 @@ export async function initWind(ctx) {
         speedAt = (x, y) => { const wind = field(x, y); return wind && wind.speed * (effect ? effect.at(x, y).factor : 1); };
       }
       colorMap.update(mapKind, effect, mapKind === 'turb' ? turbulence().at : speedAt);
+      flatWater();
     }
     scale();
   }
@@ -925,7 +928,7 @@ export async function initWind(ctx) {
   await refresh();
 
   return {
-    setVisible(visible) { layer.visible = visible; scale(); },
+    setVisible(visible) { layer.visible = visible; flatWater(); scale(); },
     // ---- fuer den Kursplaner
     onUpdate(f) { listeners.push(f); },
     time: () => (times.length ? times[t] * 1000 : null),
