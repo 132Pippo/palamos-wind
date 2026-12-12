@@ -176,6 +176,33 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
     };
   }
 
+  // ---------------------------------------------------------------- Wassertiefe auf der Bahn (nur Seen mit Vermessung)
+  const SHALLOW = 1;                                   // darunter wird gewarnt (m)
+  // Tiefe in m; null an Land, ausserhalb oder wo nicht vermessen ist (dort steht genau -1)
+  const surveyed = (p) => {
+    const d = depthAt(p.x, p.y);
+    return !meta.depthOffset || d === null || d <= 0.5 || Math.abs(d - 1) < 0.004 ? null : d - meta.depthOffset;
+  };
+  const floor1 = (d) => num(Math.floor(d * 10) / 10);  // abgerundet: 0,96 m soll nicht als "1,0 m" erscheinen
+  // Mittel und flachste Stelle ueber das Spielfeld (die Rasterfelder aus sailable) und die gezeichneten Schenkel und Linien
+  function depthFacts(c) {
+    if (!meta.depthOffset) return null;
+    const values = [], shallow = [];
+    for (const field of c.fields) {
+      for (const { mid, corners } of field?.water?.cells ?? []) {
+        const d = surveyed(mid);
+        if (d === null) continue;
+        values.push(d);
+        if (d < SHALLOW) shallow.push(...corners);
+      }
+    }
+    const lines = [...c.path, ['Startlinie', c.pin, c.boat], ...(c.type !== 'L' ? [['Ziellinie', c.finishA, c.finishB]] : [])]
+      .map(([name, a, b]) => ({ name, min: Math.min(...samples(a, b, 60).map((p) => surveyed(p) ?? Infinity)) }));
+    const all = values.length ? values : lines.map((l) => l.min).filter(Number.isFinite);
+    if (!all.length) return null;
+    return { mean: all.reduce((s, d) => s + d, 0) / all.length, min: Math.min(...all, ...lines.map((l) => l.min)),
+      share: values.length ? values.filter((d) => d < SHALLOW).length / values.length : 0, lines: lines.filter((l) => l.min < SHALLOW), shallow };
+  }
   // ---------------------------------------------------------------- Leylines
   // Spur eines Bootes am Wind: side -1 = Steuerbordbug, +1 = Backbordbug. Jeder Schritt nimmt Wind und
   // Stroemung am jeweiligen Ort. sense -1 rechnet von der Tonne zurueck.
@@ -313,7 +340,16 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
         i = end;
       }
     }
-    return { bank, near, zones };
+    // einzelne befahrbare Rasterfelder mit Mitte und Umriss, fuer die Wassertiefe
+    const cells = [];
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        if (cell[j * cols + i] !== 3) continue;
+        const u = (i + i0) * step, v = (j + j0) * step, h = step / 2;
+        cells.push({ mid: world(u, v), corners: [[-h, -h], [h, -h], [h, h], [-h, -h], [h, h], [-h, h]].flatMap(([a, b]) => { const p = world(u + a, v + b); return [p.x, p.y, 0]; }) });
+      }
+    }
+    return { bank, near, zones, cells };
   }
 
   // ---------------------------------------------------------------- Zeichnen
@@ -321,7 +357,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
   group.visible = false;
   scene.add(group);
   const flat = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity, side: THREE.DoubleSide });
-  const yellow = flat('#ffd60a'), area = flat('#ffd60a', 0.13);
+  const yellow = flat('#ffd60a'), area = flat('#ffd60a', 0.13), shallowPaint = flat('#e63946', 0.5);
   // je Kreuz eine Farbe: Linien und Flaeche
   const FIELDS = [[yellow, area], [flat('#ff8fd8'), flat('#ff8fd8', 0.16)]];
   const dark = flat('#101820', 0.9), white = flat('#ffffff'), orange = flat('#ff9f1c'), red = flat('#e63946'), green = flat('#2a9d8f');
@@ -407,6 +443,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       if ($('rLay').checked || $('rZones').checked) drawField(field, FIELDS[i]);
       if ($('rZones').checked) switchLine(c, c.upwind[i], field.water);
     });
+    c.depth = depthFacts(c);
+    if (c.depth?.shallow.length) patchOf(c.depth.shallow, shallowPaint);   // flache Stellen im Spielfeld rot
     for (const [, a, b] of c.path) { ribbon(a, b, 22, dark, 18); ribbon(a, b, 10, white, 19); }
     ribbon(c.pin, c.boat, 22, dark, 18); ribbon(c.pin, c.boat, 10, green, 19);
     if (c.type !== 'L') { ribbon(c.finishA, c.finishB, 22, dark, 18); ribbon(c.finishA, c.finishB, 10, red, 19); }
@@ -606,11 +644,18 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       const d = depthAt(p.x, p.y);
       if (d === null) out.push(`${name} liegt außerhalb des Revierausschnitts.`);
       else if (d <= 0.5) out.push(`<b>${name} liegt an Land.</b>`);
-      else if (meta.hasDepth && d - (meta.depthOffset ?? 0) < (meta.depthOffset ? 0.8 : 3)) out.push(`${name}: nur ${num(d - (meta.depthOffset ?? 0))} m Wasser.`);
+      else if (meta.hasDepth && !meta.depthOffset && d < 3) out.push(`${name}: nur ${num(d)} m Wasser.`);
+      else if (surveyed(p) !== null && surveyed(p) < SHALLOW) out.push(`<b>${name}: nur ${floor1(surveyed(p))} m Wasser.</b>`);
       else if ([0, 45, 90, 135, 180, 225, 270, 315].some((a) => { const q = move(p, a, 60); return !isWater(q.x, q.y); })) out.push(`${name} liegt weniger als 60 m vom Ufer oder einer Mole.`);
     }
     for (const [name, a, b] of [...c.path, ['Startlinie', c.pin, c.boat]]) {
       if (samples(a, b, 30).some((p) => !isWater(p.x, p.y))) out.push(`<b>${name} führt über Land.</b>`);
+    }
+    const t = c.depth;
+    if (t && (t.share > 0 || t.lines.length)) {
+      const where = t.lines.map((l) => `${l.name} bis ${floor1(l.min)} m`).join(', ');
+      out.push(`<b>Flachwasser unter ${SHALLOW} m:</b> ${t.share > 0 ? `${Math.max(1, Math.round(100 * t.share))} % der Bahnfläche (auf der Karte rot), ` : ''}flachste Stelle ${floor1(t.min)} m.`
+        + (where ? `<br><small>${where}</small>` : ''));
     }
     return out;
   }
@@ -655,7 +700,8 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       + `<span>Start: <b>${Math.abs(bias) < 2 ? 'ausgeglichen' : `${favoured} +${num(Math.abs(bias), 0)}°`}</b></span>`
       + `<span>Kurs ${deg(c.axis)}: <b>${lies}</b></span>`
       + (Math.abs(skew) >= 3 ? `<span>Kreuz: ${tacks}</span>` : '')
-      + `<span>Wind ${num(c.wind.speed)} kn aus ${deg(c.wind.dir)}</span></div>`
+      + `<span>Wind ${num(c.wind.speed)} kn aus ${deg(c.wind.dir)}</span>`
+      + (c.depth ? `<span>Tiefe im Mittel <b>${num(c.depth.mean)} m</b></span>` : '') + '</div>'
       + (w.length ? `<div class="warn">${w.join('<br>')}</div>` : '');
 
     $('rTips').innerHTML = tips(c, bias) + (!$('rZones').checked ? '' : '<h2>Risikozonen</h2>'
