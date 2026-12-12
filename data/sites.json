@@ -124,6 +124,10 @@
   },
   {
    "id": "duemmer",
+   "pegel": {
+    "url": "https://132pippo.github.io/pegel-duemmer/data/duemmer-ost.csv",
+    "nullNN": 35
+   },
    "name": "Dümmer",
    "label": "Dümmer (Niedersachsen)",
    "timezone": "Europe/Berlin",

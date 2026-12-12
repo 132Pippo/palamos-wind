@@ -66,6 +66,29 @@ function chooseSite(sites) {
   return sites.find((s) => s.id === wanted) ?? sites.find((s) => s.id === 'duemmer') ?? sites[0];
 }
 
+// Aktueller Wasserstand aus dem Pegel-Dashboard (sites.json "pegel"): letzte Zeile "Zeit,cm" der CSV-Datei.
+// Ohne Netz oder bei unplausiblem Wert bleibt es beim gerechneten Stand aus meta.json.
+async function fetchPegel({ url, nullNN }) {
+  try {
+    const r = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(4000) });
+    if (!r.ok) return null;
+    const [time, cm] = (await r.text()).trim().split('\n').at(-1).split(',');
+    const level = nullNN + Number(cm) / 100, at = new Date(time);
+    return cm && level > nullNN + 0.5 && level < nullNN + 4 && !Number.isNaN(+at) ? { level, at } : null;
+  } catch { return null; }
+}
+
+// Tiefen auf diesen Wasserstand umrechnen: vermessenes Wasser steht als z = -(depthOffset + Tiefe)
+function applyLevel(z, meta, level) {
+  const delta = level - meta.level, off = meta.depthOffset;
+  for (let i = 0; i < z.length; i++) {
+    if (z[i] >= 0 || Math.abs(z[i] + 1) < 0.004) continue;            // Land bzw. nicht vermessen
+    const v = -(off + Math.max(0.03, -z[i] - off + delta));
+    z[i] = Math.abs(v + 1) < 0.006 ? -1.01 : v;                        // genau -1 heisst "nicht vermessen"
+  }
+  meta.level = level;
+}
+
 async function main() {
   const { sites } = await (await fetch('data/sites.json', { cache: 'no-cache' })).json();
   const site = chooseSite(sites);
@@ -93,6 +116,7 @@ async function main() {
 
   const meta = await (await fetch(`${base}meta.json`)).json();
   preloadCfd(site.id);          // Windrichtungen der Gelaenderechnung schon waehrend der Rechnung laden
+  const pegelPromise = site.pegel && meta.depthOffset ? fetchPegel(site.pegel) : null;
   const [z, canopy, source, buildings, shadeFile] = await Promise.all([
     // Gelaende und Kronen liegen als ganze Zahlen vor (scripts/16_ganzzahlen.py); ohne diese Dateien die Fliesskomma-Fassung
     meta.zscale ? bin('terrain.q.bin', Int16Array).then((q) => Float32Array.from(q, (v) => v * meta.zscale)) : bin('terrain.bin', Float32Array),
@@ -101,6 +125,15 @@ async function main() {
     (await fetch(`${base}buildings.json`)).json(),
     bin('shade.bin', Uint8Array).catch(() => null),      // vorberechnet mit scripts/15_schatten.py
   ]);
+  const pegel = await pegelPromise;
+  if (pegel) {
+    applyLevel(z, meta, pegel.level);
+    const stand = `${pegel.level.toFixed(2).replace('.', ',')} m ü. NN`;
+    const wann = pegel.at.toLocaleString('de-DE', { timeZone: site.timezone, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+    meta.sources = meta.sources.map((s) => s.replace(/gerechnet für .*$/, `gerechnet für den Pegel ${stand} (${wann} Uhr)`));
+    $('wPegel').hidden = false;
+    $('wPegel').innerHTML = `Pegel Dümmer: <b>${stand}</b> (${wann} Uhr). Die Wassertiefen sind darauf umgerechnet.`;
+  }
   // Erst die Seite zeichnen lassen (Revierknopf, Ladehinweis), dann die lange Rechnung. Hoechstens kurz warten, falls der Tab im Hintergrund ist.
   await Promise.race([new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))), new Promise((r) => setTimeout(r, 150))]);
   const { width: W, height: H, res } = meta;
