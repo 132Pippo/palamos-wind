@@ -606,7 +606,7 @@ export async function initCourse({ scene, camera, dom, controls, meta, z, site, 
       const d = depthAt(p.x, p.y);
       if (d === null) out.push(`${name} liegt außerhalb des Revierausschnitts.`);
       else if (d <= 0.5) out.push(`<b>${name} liegt an Land.</b>`);
-      else if (meta.hasDepth && d < 3) out.push(`${name}: nur ${num(d)} m Wasser.`);
+      else if (meta.hasDepth && d - (meta.depthOffset ?? 0) < (meta.depthOffset ? 0.8 : 3)) out.push(`${name}: nur ${num(d - (meta.depthOffset ?? 0))} m Wasser.`);
       else if ([0, 45, 90, 135, 180, 225, 270, 315].some((a) => { const q = move(p, a, 60); return !isWater(q.x, q.y); })) out.push(`${name} liegt weniger als 60 m vom Ufer oder einer Mole.`);
     }
     for (const [name, a, b] of [...c.path, ['Startlinie', c.pin, c.boat]]) {

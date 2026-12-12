@@ -25,6 +25,8 @@ const DEPTH = [[0, '#d9f6ee'], [2, '#a8e6df'], [5, '#74cfd8'], [10, '#49acd0'], 
 const LAND = [[0, '#e8dcb5'], [3, '#d6cf9f'], [40, '#bdbb85'], [120, '#a99e72'], [300, '#8f7f62']];
 const LAND_LAKE = [[0, '#c5d29a'], [10, '#b1c183'], [50, '#a2a877'], [150, '#8f8a68']]; // Flachland: gruener
 const LAKE_COLOR = '#5f9fc7';
+// Flache Seen mit vermessener Tiefe (scripts/17_tiefen.py): alles zwischen 0 und 3 m
+const DEPTH_LAKE = [[0, '#eef8e4'], [0.5, '#c6ecdc'], [1, '#8fd6d8'], [1.5, '#55b3d2'], [2, '#3286bd'], [2.5, '#205d9b'], [3.5, '#112f63']];
 // Gebirge: gruene Taeler, braune Haenge, grauer Fels, oben hell
 const LAND_ALP = [[0, '#b9c78f'], [150, '#94a870'], [600, '#8a8a62'], [1100, '#93856a'], [1600, '#a8a29a'], [2200, '#e6e4e0']];
 
@@ -151,19 +153,20 @@ async function main() {
   geo.setAttribute('coarse', new THREE.BufferAttribute(coarse, 1));
 
   const band = 0;   // frueher ein Rand, der in den Dunst uebergeht; abgeschafft, Baeume und Haeuser laufen bis zum Rand
-  const uniforms = { uContours: { value: meta.hasDepth ? 1 : 0 }, uQuality: { value: 0 }, uTime: { value: 0 },
+  const uniforms = { uContours: { value: meta.hasDepth ? 1 : 0 }, uDepthOff: { value: meta.depthOffset ?? 0 }, uStep: { value: meta.depthOffset ? 0.25 : 5 }, uQuality: { value: 0 }, uTime: { value: 0 },
     uSat: { value: null }, uSatMix: { value: 0 }, uWaterFlat: { value: 0 }, uHalf: { value: new THREE.Vector2(sizeX / 2, sizeY / 2) }, uBand: { value: band }, uSky: { value: new THREE.Color('#dfe9f1') } };
   const open = new Float32Array(W * H);
   geo.setAttribute('open', new THREE.BufferAttribute(open, 1));
   if (!meta.hasDepth) { // See ohne Tiefendaten: keine Tiefenlinien, keine Datenguete-Markierung
     for (const id of ['contours', 'quality']) $(id).closest('label').hidden = true;
   }
+  if (meta.depthOffset) $('quality').closest('label').hidden = true;     // keine groben Daten zu markieren
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = 'attribute float elev; attribute float coarse; attribute float open; varying float vElev; varying float vCoarse; varying float vOpen; varying vec2 vXY; varying vec2 vUvS;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vElev = elev; vCoarse = coarse; vOpen = open; vXY = position.xy; vUvS = uv;');
-    shader.fragmentShader = 'uniform float uContours; uniform float uQuality; uniform float uTime; uniform vec2 uHalf; uniform float uBand; uniform vec3 uSky; uniform sampler2D uSat; uniform float uSatMix; uniform float uWaterFlat; varying vec2 vUvS; varying float vElev; varying float vCoarse; varying float vOpen; varying vec2 vXY;\n' +
+    shader.fragmentShader = 'uniform float uContours; uniform float uQuality; uniform float uTime; uniform vec2 uHalf; uniform float uBand; uniform vec3 uSky; uniform sampler2D uSat; uniform float uSatMix; uniform float uWaterFlat; uniform float uDepthOff; uniform float uStep; varying vec2 vUvS; varying float vElev; varying float vCoarse; varying float vOpen; varying vec2 vXY;\n' +
       'float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' +
       'float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n' +
       '  return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y); }\n' +
@@ -176,7 +179,7 @@ async function main() {
           diffuseColor.rgb *= 1.0 - field * 0.05 * step(0.5, fract(vXY.x * 0.03 + vXY.y * 0.012));
         }
         if (vElev < -0.5 && uContours > 0.5) {
-          float f = vElev / 5.0;
+          float f = (vElev + uDepthOff) / uStep;
           float line = 1.0 - smoothstep(0.0, 1.2, abs(fract(f - 0.5) - 0.5) / max(fwidth(f), 1e-5));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.04, 0.10), line * 0.55);
         }
@@ -266,7 +269,7 @@ async function main() {
     for (let i = 0; i < W * H; i++) {
       const h = z[i], veg = withCanopy ? (smooth ? soft[i] : canopy[i]) : 0;
       pos.setZ(i, h + veg);
-      if (h < 0) { if (meta.hasDepth) rampInto(c, DEPTH, -h); else c.copy(lakeColor); } else rampInto(c, landStops, h);
+      if (h < 0) { if (meta.depthOffset && Math.abs(h + 1) > 0.004) rampInto(c, DEPTH_LAKE, -h - meta.depthOffset); else if (meta.hasDepth && !meta.depthOffset) rampInto(c, DEPTH, -h); else c.copy(lakeColor); } else rampInto(c, landStops, h);
       let isOpen = 0;
       if (h >= 0) {
         if (veg > 1.5) {   // Wald und Gebuesch: nach Hoehe von hell nach dunkel, je Zelle etwas anders
@@ -465,8 +468,9 @@ async function main() {
   view(false);
 
   $('legend').hidden = !meta.hasDepth;
-  $('legend').innerHTML = '<b>Tiefe (m)</b>' + DEPTH.filter(([d]) => d <= Math.max(5, -meta.zmin) * 1.4)
-    .map(([d, c]) => `<span><span class="sw" style="background:${c}"></span>${d}</span>`).join('');
+  $('legend').innerHTML = '<b>Tiefe (m)</b>' + (meta.depthOffset ? DEPTH_LAKE : DEPTH.filter(([d]) => d <= Math.max(5, -meta.zmin) * 1.4))
+    .map(([d, c]) => `<span><span class="sw" style="background:${c}"></span>${String(d).replace('.', ',')}</span>`).join('')
+    + (meta.level ? `<span><small>bei ${meta.level.toFixed(2).replace('.', ',')} m NHN</small></span>` : '');
 
   let wind = null, current = null, layer = 'wind';
   // Karte zeigt entweder Wind oder Stroemung; in "Bahn" und "Karte" bleibt, was zuletzt zu sehen war
@@ -588,7 +592,8 @@ async function main() {
       const { nw, ne, sw, se } = meta.corners;
       return (nw[k] * (1 - u) + ne[k] * u) * (1 - v) + (sw[k] * (1 - u) + se[k] * u) * v;
     };
-    const what = z[i] < 0 ? (meta.hasDepth ? `Wassertiefe <b>${(-z[i]).toFixed(1)} m</b>` : '<b>Wasserfläche</b> (Tiefe nicht modelliert)')
+    const measured = meta.hasDepth && !(meta.depthOffset && Math.abs(z[i] + 1) < 0.004);
+    const what = z[i] < 0 ? (measured ? `Wassertiefe <b>${(-z[i] - (meta.depthOffset ?? 0)).toFixed(1).replace('.', ',')} m</b>` : `<b>Wasserfläche</b> (Tiefe nicht ${meta.depthOffset ? 'vermessen' : 'modelliert'})`)
       : `Höhe <b>${z[i].toFixed(1)} m</b>${meta.waterKind === 'lake' ? ' über dem Seespiegel' : ''}`;
     const veg = canopy[i] > 1.5 ? `<br>Bewuchs ca. ${canopy[i].toFixed(0)} m hoch` : '';
     // Wind an der angetippten Stelle, genau wie in der gewaehlten Ansicht

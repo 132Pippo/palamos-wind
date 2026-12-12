@@ -163,7 +163,8 @@
    ],
    "attribution": [
     "Gelände und Oberfläche: © GeoBasis-DE/LGLN 2016–2017 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), Daten geändert.",
-    "Luftbild: © GeoBasis-DE/LGLN, DOP20 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL)."
+    "Luftbild: © GeoBasis-DE/LGLN, DOP20 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL).",
+    "Wassertiefen: NLWKN, Tiefenvermessung per Echolot 2018/19, aus den veröffentlichten Karten abgelesen und geglättet, gerechnet für 37,20 m NHN. Nicht zur Navigation."
    ],
    "waterKind": "lake",
    "hasDepth": false,
@@ -452,7 +453,8 @@
    ],
    "attribution": [
     "Gelände und Oberfläche: © GeoBasis-DE/LGLN 2016 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), Daten geändert.",
-    "Luftbild: © GeoBasis-DE/LGLN, DOP20 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL)."
+    "Luftbild: © GeoBasis-DE/LGLN, DOP20 (<a href=\"https://creativecommons.org/licenses/by/4.0/deed.de\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>), verkleinert, Daten geändert. Straßen und Bahnlinien: © OpenStreetMap-Mitwirkende (ODbL).",
+    "Wassertiefen: NLWKN, Tiefenvermessung per Echolot 2018/19, aus den veröffentlichten Karten abgelesen und geglättet, gerechnet für 38,00 m NHN. Nicht zur Navigation."
    ],
    "waterKind": "lake",
    "hasDepth": false,

@@ -27,7 +27,7 @@ const LAYERS = [
   { ...check('roads', 'Straßen', 'Straßen und Bahnlinien aus OpenStreetMap', 'Gelände und Bild') },
   { ...check('buildings', 'Gebäude', 'Häuser als Körper', 'Gelände und Bild') },
   { ...check('canopy', 'Bäume und Wald', 'Bewuchs mit Höhe', 'Gelände und Bild') },
-  { ...check('contours', 'Tiefenlinien', 'alle 5 m unter Wasser', 'Gelände und Bild') },
+  { ...check('contours', 'Tiefenlinien', 'Linien gleicher Wassertiefe', 'Gelände und Bild') },
   { ...check('water', 'Wasseroberfläche', 'durchscheinend über dem Grund', 'Gelände und Bild') },
 ];
 LAYERS.forEach((l) => { l.group ??= 'Gelände und Bild'; });
